@@ -1,0 +1,51 @@
+server:
+  port: ${PORT:8080}
+  tomcat:
+    threads.max: 100
+    accept-count: 250
+app:
+  secret: ${JWT_SECRET:${random.uuid}}
+spring:
+  application.name: seatlock
+  profiles.default: dev
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/seatlock}
+    username: ${DB_USER:seatlock}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL:12}
+      connection-timeout: 4000
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+  data.redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    connect-timeout: 300ms
+    timeout: 300ms
+  task.scheduling.pool.size: 5
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        max.block.ms: 2000
+        delivery.timeout.ms: 6000
+        request.timeout.ms: 3000
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener.ack-mode: record
+management:
+  server.port: ${MANAGEMENT_PORT:9091}
+  endpoints.web.exposure.include: health,prometheus
+  endpoint.health.probes:
+    enabled: true
+    add-additional-paths: true
+  endpoint.health.group.readiness.include: readinessState,db
+  health.redis.enabled: false
+---
+spring.config.activate.on-profile: prod
+app.secret: ${JWT_SECRET}
+server.forward-headers-strategy: framework
+logging.structured.format.console: ecs

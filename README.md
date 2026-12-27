@@ -1,0 +1,69 @@
+# SeatLock
+
+A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse six seeded events, pick a seat, pay in a simulation and present a signed QR code. Organizers manage venues, pause sales, scan ticket codes and track revenue. Administrators also manage account roles. No money moves.
+
+![Discovery](docs/screenshots/home.png)
+![Selecting a seat](docs/screenshots/seats.png)
+
+## Run locally
+
+With Docker Desktop or Docker Engine and Compose v2, run from the repository root
+
+    docker compose up --build
+
+Open [SeatLock](http://localhost:28080), [Swagger UI](http://localhost:28080/swagger-ui/index.html), [Prometheus](http://localhost:9090) or [Grafana](http://localhost:3000). Check [readiness](http://localhost:28080/readyz). Compose generates signing and database secrets in a named volume. Stop with `docker compose down`. Keep the volumes to preserve bookings and keys.
+
+Register a customer with a 10–72 byte password. To manage seeded events, copy .env.example to .env before starting, set ORGANIZER_EMAIL to organizer@seatlock.test and choose a strong ORGANIZER_PASSWORD. Set ADMIN_EMAIL and ADMIN_PASSWORD together for a new admin. Bootstrap never overwrites a password. Google sign-in is optional. Supply GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and register the callback /login/oauth2/code/google on your origin.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  React -->|REST and SSE| Spring[Spring Boot 4]
+  Spring -->|JPA and JDBC| PG[(PostgreSQL)]
+  Spring -->|rate counters and retry hints| Redis
+  PG --> Outbox --> Kafka --> Consumer
+  Consumer -->|inbox and event counts| PG
+  Grafana --> Prometheus --> Spring
+```
+
+```mermaid
+erDiagram
+  USERS ||--o{ LOGIN_SESSIONS : authenticates
+  USERS ||--o{ VENUES : manages
+  VENUES ||--o{ EVENTS : hosts
+  EVENTS ||--|{ SEATS : allocates
+  EVENTS ||--o{ WAITING_ROOM : admits
+  USERS ||--o{ BOOKINGS : owns
+  SEATS ||--o{ BOOKINGS : history
+  BOOKINGS o|--o{ OUTBOX : emits
+  OUTBOX ||--o| NOTIFICATIONS : projects
+```
+
+### Reservation and checkout
+
+1. For high-demand events, POST /api/events/{id}/queue. An event-scoped advisory lock admits the first ten in sequence order. Admission lasts 120 seconds. Waiting users heartbeat within 60 seconds.
+2. POST /api/bookings with eventId, seatId and a unique key. READ COMMITTED transactions lock the user for retry and quota checks, lock the permanent seat, validate admission and event availability, retire stale holds and insert one HELD row. A partial unique index covers HELD and CONFIRMED. Four concurrent holds per customer per event are allowed. Redis hints are validated against PostgreSQL and repopulated on retry.
+3. POST /api/bookings/{id}/pay locks the owned booking. Only a live hold can become CONFIRMED. Repeated payment returns the same ticket. A one-second cleanup loop skips locked rows and retries. Expired holds become EXPIRED.
+4. POST /api/bookings/{id}/cancel releases a hold as CANCELLED or marks a paid ticket REFUNDED. POST /api/checkin checks the signature and organizer ownership, then atomically marks a confirmed ticket used once. Used tickets cannot be refunded.
+
+GET /api/events and /api/events/{id}/seats are public. GET /api/bookings and /api/notifications are personal. GET /api/analytics reads live inventory. GET /api/stream invalidates browser views on outbox changes with periodic reconciliation. The browser clock has no authority. See the [OpenAPI document](http://localhost:28080/v3/api-docs) for routes. Send the X-Requested-With header with value SeatLock on writes and retain cookies from /api/auth/register or /api/auth/login.
+
+### Delivery and security
+
+The outbox commits with the booking. Its numeric ID correlates Kafka messages with immutable event details. Publishing retries pending rows after failure. The seatlock.events consumer retries three times before seatlock.events.DLT. Investigate the fault, then replay the original message with the same ID. Notification insertion and analytics counting share a transaction and deduplicate by ID. Delivery is at least once and projections can lag. Without Kafka the same projection runs directly from the durable outbox.
+
+Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh credentials in HttpOnly SameSite cookies. Roles and sessions are checked server-side. Cross-origin API writes cannot supply the required custom header without a successful preflight. Production requires HTTPS, secure cookies and a persistent random JWT_SECRET. Redis counters fall back to SQL during outages. A 32-write semaphore returns 429 under pressure. Account and check-in actions are logged. Keep management port 9091 internal.
+
+## Verification and deployment
+
+- Java 21 and Docker required for `./mvnw verify`. Tests start a disposable PostgreSQL container. Redis is intentionally offline in the integration suite. Broker failure is simulated with Mockito.
+- With the stack running, use `cd frontend && npm ci && npm run build && npx playwright install chromium && npm run e2e`. For installed Chrome set LOCAL_CHROME=1. For Vite development use npm run dev.
+- [Benchmark results and k6 commands](docs/BENCHMARKS.md) · [Architecture decisions](docs/DECISIONS.md) · [Interview guide](docs/INTERVIEW.md)
+- GitHub Actions verifies the Java build, Docker startup and Playwright flows. Render can deploy the root Dockerfile on passing checks. Use render.yaml and provide a dedicated PostgreSQL database via JDBC DATABASE_URL, DB_USER and DB_PASSWORD. Set SPRING_PROFILES_ACTIVE=prod, COOKIE_SECURE=true and JWT_SECRET of at least 32 random characters. The default dev profile uses local services. React is bundled in the jar. No separate frontend host is needed.
+
+## Scope and limitations
+
+One seat per checkout. Seed shows are illustrative and age out after their dates. Create more in the organizer studio. The free Render configuration uses PostgreSQL fallback without a broker or cache. Local Compose runs both. The single-node stack has no high availability. SSE broadcasts invalidations to all viewers. History and outbox retention are unbounded. Plan archival and pagination before sustained production use. The demo supports simulated payments and in-app notifications only.
+
+Design adapted from [Bella on Refero](https://styles.refero.design/style/e327d332-270d-4779-a55c-cd82b8624d2a) with DM Sans. Event photography from Unsplash, with source photo IDs preserved in frontend/public.
