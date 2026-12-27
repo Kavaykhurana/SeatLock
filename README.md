@@ -1,6 +1,6 @@
 # SeatLock
 
-A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse six seeded events, pick a seat, pay in a simulation and present a signed QR code. Organizers manage venues, pause sales, scan ticket codes and track revenue. Administrators also manage account roles. No money moves.
+A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse 15 fictional events, pick a seat, pay in a simulation and present a signed QR code. Organizers manage venues, pause sales, enter ticket codes for check-in and track revenue. Administrators also manage account roles. No money moves.
 
 ![Discovery](docs/screenshots/home.png)
 ![Selecting a seat](docs/screenshots/seats.png)
@@ -64,6 +64,6 @@ Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh 
 
 ## Scope and limitations
 
-One seat per checkout. Seed shows are illustrative and age out after their dates. Create more in the organizer studio. The free Render configuration uses PostgreSQL fallback without a broker or cache. Local Compose runs both. The single-node stack has no high availability. SSE broadcasts invalidations to all viewers. History and outbox retention are unbounded. Plan archival and pagination before sustained production use. The demo supports simulated payments and in-app notifications only.
+One seat per checkout. Seed bookings belong to a passwordless demo account and count toward organizer totals. Seed shows are illustrative and age out after their dates. Create more in the organizer studio. The free Render configuration uses PostgreSQL fallback without a broker or cache. Local Compose runs both. The single-node stack has no high availability. SSE broadcasts invalidations to all viewers. History and outbox retention are unbounded. Plan archival and pagination before sustained production use. The demo supports simulated payments and in-app notifications only.
 
 Design adapted from [Bella on Refero](https://styles.refero.design/style/e327d332-270d-4779-a55c-cd82b8624d2a) with DM Sans. Event photography from Unsplash, with source photo IDs preserved in frontend/public.

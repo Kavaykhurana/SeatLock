@@ -5,28 +5,30 @@ import {api,Booking,Seat,Show,User,money,useData,useAction} from './api'
 type Props={rev:number;update:()=>void}
 export function BookingPage({event,user,rev}:Props & {event:Show;user:User|null}){
  const seats=useData<Seat[]>('events/'+event.id+'/seats',rev)
- const [selected,select]=useState(0),[key,setKey]=useState(''),[position,setPosition]=useState<number>()
+ const choice='seat:'+event.id
+ const [selected,select]=useState(()=>Number(sessionStorage.getItem(choice))),[key,setKey]=useState(()=>crypto.randomUUID()),[position,setPosition]=useState<number>()
  const {pending,run,error}=useAction()
  const seat=seats?.find(s=>s.id===selected&&s.status==='AVAILABLE')
+ useEffect(()=>{if(user)sessionStorage.removeItem(choice)},[user,choice])
  const queue=async()=>{
   const result=await api<{position:number;admitted:boolean}>('events/'+event.id+'/queue',{})
   setPosition(result.admitted?0:result.position)
  }
  useEffect(()=>{
-  if(position===undefined)return
+  if(!position)return
   const timer=setInterval(()=>run(queue),5000)
   return ()=>clearInterval(timer)
  },[position,pending])
  if(!event.active)return <p>Sales paused.</p>
- if(event.highDemand&&position!==0)return <section className="paper stack"><h2>Waiting room</h2>
+ if(event.highDemand&&(position!==0||error==='Join the waiting room first'))return <section className="paper stack"><h2>Waiting room</h2>
  <p>{position?'Your position is '+position+'. Keep this page open.':'Entry is first come, first served. Once admitted, you have two minutes to reserve.'}</p>
  {user?<button disabled={pending} onClick={()=>run(queue)}>{position?'Refresh position':'Join queue'}</button>:<a className="btn" href={'#auth/event/'+event.id}>Sign in to join</a>}
  {error&&<p role="alert">{error}</p>}</section>
  return <section className="paper stack"><div className="spread"><h2>Choose a seat</h2><small>{seats?.filter(s=>s.status==='AVAILABLE').length} available</small></div>
  <div className="row legend">{[...new Set(seats?.map(s=>s.category))].map(c=><span key={c} className={c}>{c} · {money(seats!.find(s=>s.category===c)!.price)}</span>)}<span>Unavailable ×</span></div>
- <div className="scroll"><div className="stage">STAGE</div>
+ <div className="scroll" tabIndex={0} aria-label="Seat map, scroll to view more seats"><div className="stage">STAGE</div>
  <div className="seats" style={{gridTemplateColumns:'repeat('+event.cols+', 38px)'}}>
- {seats?.map(s=><button key={s.id} className={s.category} aria-label={s.label+' '+s.status} disabled={s.status!=='AVAILABLE'} aria-pressed={s.id===seat?.id} onClick={()=>{select(s.id);setKey(crypto.randomUUID())}}>{s.status==='AVAILABLE'?s.label:'×'}</button>)}</div></div>
+ {seats?.map(s=><button key={s.id} className={s.category} aria-label={s.label+' '+s.status} disabled={s.status!=='AVAILABLE'} aria-pressed={s.id===seat?.id} onClick={()=>{if(!user)sessionStorage.setItem(choice,String(s.id));select(s.id);setKey(crypto.randomUUID())}}>{s.status==='AVAILABLE'?s.label:'×'}</button>)}</div></div>
  <div className="spread"><b>{seat?seat.label+' · '+money(seat.price):'Select one available seat'}</b>
  {user?<button disabled={!seat||pending} onClick={()=>run(async()=>{
  const b=await api<Booking>('bookings',{eventId:event.id,seatId:seat!.id,key})
@@ -36,6 +38,7 @@ export function BookingPage({event,user,rev}:Props & {event:Show;user:User|null}
 }
 
 function TicketCard({b,update}:{b:Booking;update:()=>void}){
+ const [copied,copy]=useState(false)
  const [now,set]=useState(Date.now()),{run,pending,error}=useAction()
  useEffect(()=>{
   if(b.status!=='HELD')return
@@ -57,7 +60,7 @@ function TicketCard({b,update}:{b:Booking;update:()=>void}){
  <button className="outline" disabled={pending} onClick={()=>submit('cancel')}>Release seat</button></div></>}
  {b.status==='CONFIRMED'&&!b.checkedIn&&<button className="outline" disabled={pending} onClick={()=>{if(confirm('Cancel ticket and simulate a full refund?'))submit('cancel')}}>Cancel and refund</button>}
  {error&&<p role="alert">{error}</p>}</div>
- {b.token&&!b.checkedIn&&<div className="qr"><QRCodeSVG value={b.token} size={154} title="Ticket QR code"/><button className="plain" onClick={()=>run(()=>navigator.clipboard.writeText(b.token!))}>Copy ticket code</button></div>}
+ {b.token&&!b.checkedIn&&<div className="qr"><QRCodeSVG value={b.token} size={154} title="Ticket QR code"/><button className="plain" onClick={()=>run(async()=>{await navigator.clipboard.writeText(b.token!);copy(true)})}>{copied?"Copied":"Copy ticket code"}</button></div>}
  </article>
 }
 export function Wallet({id,rev,update}:Props & {id:number}){

@@ -8,8 +8,15 @@ import '@fontsource-variable/dm-sans'
 import './style.css'
 
 const photos:Record<string,string>={Music:'1470229722913-7c0e2dbbafd3',Comedy:'1516280440614-37939bbacd81',Theatre:'1503095396549-807759245b35',Sports:'1574629810360-7efbbe195018',Culture:'1511818966892-d7d671e672a2'}
+const covers:Record<string,string>={
+ 'Blue Hour Quartet':'1511192336575-5a79af67a629','Baseline Finals':'1546519638-68e109498ffc',
+ 'Letters in Motion':'1547153760-18fc86324498','After the Credits':'1489599849927-2ee91cede3ba',
+ 'The Reading Room':'1513475382585-d06e58bcb0e0','Wild India on Film':'1473448912268-2022ce9509d8',
+ 'Prism Festival':'1514525253161-7a46d19cd819','The Pitch Workshop':'1517245386807-bb43f82c33c4',
+ 'Confetti Club':'1492684223066-81342ee5ff30','Sunroom Sessions':'1506157786151-b8491531f063'
+}
 function photo(show:Show){
- return '/'+(show.title==='Sunroom Sessions'?'1506157786151-b8491531f063':photos[show.category]??'1501386761578-eac5c94b800a')+'.jpg'
+ return '/'+(covers[show.title]??photos[show.category]??'1501386761578-eac5c94b800a')+'.jpg'
 }
 function Auth({done}:{done:(user:User)=>void}){
  const [newUser,change]=useState(false),{run,pending,error}=useAction()
@@ -28,6 +35,10 @@ function Auth({done}:{done:(user:User)=>void}){
 function Discover({events}:{events:Show[]}){
  const [index,set]=useState(0),[query,search]=useState(''),[category,filter]=useState(''),[city,locate]=useState('')
  const live=events.filter(e=>e.active&&Date.parse(e.startsAt)>Date.now())
+ useEffect(()=>{
+ if(!live.some(e=>e.city===city))locate('')
+ if(!live.some(e=>e.category===category))filter('')
+ },[events,category,city])
  const list=live.filter(e=>(!category||category===e.category)&&(!city||city===e.city)&&[e.title,e.venue,e.city,e.category].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
  const show=live[index%live.length]
  const choices=(field:'category'|'city')=>Array.from(new Set(live.map(e=>e[field])))
@@ -42,7 +53,7 @@ function Discover({events}:{events:Show[]}){
  <button aria-label="Previous event" onClick={()=>set((index+live.length-1)%live.length)}><ArrowLeft/></button><button aria-label="Next event" onClick={()=>set((index+1)%live.length)}><ArrowRight/></button></div>}
  </section>}
  <section id="events"><div className="spread"><h2>Explore events</h2>
- <div className="row filters"><label className="field"><Search/><input type="search" placeholder="Search events or venues" aria-label="Search events" value={query} onChange={e=>search(e.target.value)}/></label>
+ <div className="row filters"><label className="field"><Search/><input type="search" placeholder="Search events" aria-label="Search events" value={query} onChange={e=>search(e.target.value)}/></label>
  <label className="field"><MapPin/><select aria-label="City" value={city} onChange={e=>locate(e.target.value)}><option value="">All cities</option>{choices('city').map(c=><option key={c}>{c}</option>)}</select><ChevronDown/></label></div></div>
  <div className="row tabs">{['',...choices('category')].map(c=><button key={c} aria-pressed={category===c} onClick={()=>filter(c)}>{c||'All events'}</button>)}</div>
  <div className="grid">{list.map(e=><a className="card" key={e.id} href={'#event/'+e.id}><div className="cover"><img loading="lazy" src={photo(e)} alt=""/><span>{e.category}</span></div><div className="info"><small>{date(e.startsAt)}</small><h3>{e.title}</h3><p>{e.venue}, {e.city}</p><div className="spread"><b>From {money(e.minPrice)}</b><ArrowUpRight/></div></div></a>)}</div>
@@ -85,10 +96,11 @@ function App(){
  return ()=>{window.removeEventListener('hashchange',sync);window.removeEventListener('signedout',logout)}
  },[])
  return <><header><a href="#" className="brand"><Ticket/>SeatLock</a>
- <nav><a href="#" aria-current={!route?'page':undefined}>Discover</a>
- <a href="#wallet"><TicketCheck/> My tickets</a>
- {user&&user.role!=='CUSTOMER'&&<a href="#manage">{user.role==='ADMIN'?'Admin':'Organizer'}</a>}</nav>
+ <nav><a href="#" aria-current={!route||route.startsWith('event/')?'page':undefined}>Discover</a>
+ <a href="#wallet" aria-current={/^wallet|^checkout/.test(route)?'page':undefined}><TicketCheck/> My tickets</a>
+ {user&&user.role!=='CUSTOMER'&&<a href="#manage" aria-current={route==='manage'?'page':undefined}>{user.role==='ADMIN'?'Admin':'Organizer'}</a>}</nav>
  {user?<div className="row"><a href="#alerts" aria-label="Notifications"><Bell/></a><button className="outline" onClick={()=>run(async()=>{await api('auth/logout',{});set(null);location.hash=''})} title={user.email}><LogOut/> Sign out</button></div>:<a className="btn" href={'#auth/'+route.replace(/^auth\//,'')}><UserRound/> Sign in</a>}</header>
+ <aside>Demo calendar · Sample bookings · Simulated payments</aside>
  {error&&<p role="alert">{error}</p>}
  {location.search.includes('login=failed')&&!user&&<p role="alert">Google sign-in failed. Try again.</p>}
  <main key={route+user?.id}><Boundary>{user===undefined?<p>Loading…</p>:<Page route={route} user={user} done={u=>{set(u);if(route.startsWith('auth'))location.hash=route.slice(5)}}/>}</Boundary></main></>
