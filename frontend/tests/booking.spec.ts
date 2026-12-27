@@ -38,3 +38,17 @@ test('mobile discovery and map fit viewport',async({page})=>{
  await expect(page.locator('.seats button').first()).toBeVisible()
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
 })
+
+test('public discovery renders while session lookup is pending',async({page})=>{
+ let release!:()=>void
+ const pending=new Promise<void>(resolve=>{release=resolve})
+ await page.route('**/api/auth/me',async route=>{
+  await pending
+  await route.fulfill({status:401,contentType:'application/json',body:'{"message":"Sign in required"}'})
+ })
+ try {
+  await page.goto(url)
+  await expect(page.locator('.hero h1')).toBeVisible()
+  await expect(page.locator('.card')).toHaveCount(15)
+ } finally {release()}
+})

@@ -62,6 +62,14 @@ Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh 
 - [Benchmark results and k6 commands](docs/BENCHMARKS.md) · [Architecture decisions](docs/DECISIONS.md) · [Interview guide](docs/INTERVIEW.md)
 - GitHub Actions verifies the Java build, Docker startup and Playwright flows. Render can deploy the root Dockerfile on passing checks. Use render.yaml and provide a dedicated PostgreSQL database via JDBC DATABASE_URL, DB_USER and DB_PASSWORD. Set SPRING_PROFILES_ACTIVE=prod, COOKIE_SECURE=true and JWT_SECRET of at least 32 random characters. The default dev profile uses local services. React is bundled in the jar. No separate frontend host is needed.
 
+## Loading on the free Render plan
+
+Public discovery loads in parallel with the session check. Booking and organizer bundles load on demand. JavaScript and JSON responses are compressed, fingerprinted assets cache for a year, and photos cache for one day. Personal API responses retain no-store headers.
+
+The Docker image runs an extracted Spring Boot jar and defaults to C1 compilation through JDK_JAVA_OPTIONS=-XX:TieredStopAtLevel=1. This favors startup on shared CPU and may lower sustained throughput. Override that variable for a throughput-focused deployment and remeasure. Redis repository scanning is disabled, while Redis templates remain active. The database pool starts with one idle connection and retains its configured maximum.
+
+Render still spins a free web service down after 15 idle minutes. The next visit must wait for Render and Java to wake. These changes reduce application overhead. They cannot remove the platform's idle spin-down. Readiness, migration validation, database constraints and authorization remain enabled.
+
 ## Scope and limitations
 
 One seat per checkout. Seed bookings belong to a passwordless demo account and count toward organizer totals. Seed shows are illustrative and age out after their dates. Create more in the organizer studio. The free Render configuration uses PostgreSQL fallback without a broker or cache. Local Compose runs both. The single-node stack has no high availability. SSE broadcasts invalidations to all viewers. History and outbox retention are unbounded. Plan archival and pagination before sustained production use. The demo supports simulated payments and in-app notifications only.

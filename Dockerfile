@@ -11,10 +11,13 @@ COPY pom.xml .
 COPY src/main src/main
 COPY --from=ui /ui/dist src/main/resources/static
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -DskipTests package
+RUN java -Djarmode=tools -jar target/seatlock.jar extract --destination /extracted
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY --from=backend /app/target/seatlock.jar .
+COPY --from=backend /extracted/ ./
+# Favor startup on free shared CPU. Override for sustained throughput workloads.
+ENV JDK_JAVA_OPTIONS="-XX:TieredStopAtLevel=1"
 USER 10001
 EXPOSE 8080
 ENTRYPOINT ["java","-jar","seatlock.jar"]

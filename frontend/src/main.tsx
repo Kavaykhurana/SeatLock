@@ -1,9 +1,10 @@
-import {Component,ReactNode,useEffect,useState} from 'react'
+import {Component,ReactNode,lazy,Suspense,useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {ArrowRight,ArrowUpRight,ArrowLeft,Ticket,MapPin,Search,CalendarDays,UserRound,LogOut,ChevronDown,Bell,TicketCheck} from 'lucide-react'
 import {api,useAction,useData,User,Show,money,date} from './api'
-import {BookingPage,Wallet} from './booking'
-import {Manage} from './manage'
+const BookingPage=lazy(()=>import('./booking').then(m=>({default:m.BookingPage})))
+const Wallet=lazy(()=>import('./booking').then(m=>({default:m.Wallet})))
+const Manage=lazy(()=>import('./manage').then(m=>({default:m.Manage})))
 import '@fontsource-variable/dm-sans'
 import './style.css'
 
@@ -44,7 +45,7 @@ function Discover({events}:{events:Show[]}){
  const choices=(field:'category'|'city')=>Array.from(new Set(live.map(e=>e[field])))
  return <>
  {show&&<section className="hero" aria-label="Featured events">
- <img key={show.id} src={photo(show)} alt=""/>
+ <img fetchPriority="high" decoding="async" key={show.id} src={photo(show)} alt=""/>
  <div className="heroText" aria-live="polite"><span className="tag">Featured event</span>
  <h1>{show.title}</h1>
  <div className="row meta"><span><CalendarDays/>{date(show.startsAt)}</span><span><MapPin/>{show.venue}, {show.city}</span></div>
@@ -103,6 +104,6 @@ function App(){
  <aside>Demo calendar · Sample bookings · Simulated payments</aside>
  {error&&<p role="alert">{error}</p>}
  {location.search.includes('login=failed')&&!user&&<p role="alert">Google sign-in failed. Try again.</p>}
- <main key={route+user?.id}><Boundary>{user===undefined?<p>Loading…</p>:<Page route={route} user={user} done={u=>{set(u);if(route.startsWith('auth'))location.hash=route.slice(5)}}/>}</Boundary></main></>
+ <main key={route+user?.id}><Boundary><Suspense fallback={<p role="status">Loading…</p>}>{user===undefined&&route&&!route.startsWith('event/')?<p role="status">Loading…</p>:<Page route={route} user={user??null} done={u=>{set(u);if(route.startsWith('auth'))location.hash=route.slice(5)}}/>}</Suspense></Boundary></main></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)

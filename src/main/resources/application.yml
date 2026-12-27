@@ -1,5 +1,8 @@
 server:
   port: ${PORT:8080}
+  compression:
+    enabled: true
+    min-response-size: 1024
   tomcat:
     threads.max: 100
     accept-count: 250
@@ -13,12 +16,14 @@ spring:
     username: ${DB_USER:seatlock}
     password: ${DB_PASSWORD:}
     hikari:
+      minimum-idle: 1
       maximum-pool-size: ${DB_POOL:12}
       connection-timeout: 4000
   jpa:
     open-in-view: false
     hibernate.ddl-auto: validate
   data.redis:
+    repositories.enabled: false
     host: ${REDIS_HOST:localhost}
     port: ${REDIS_PORT:6379}
     connect-timeout: 300ms
