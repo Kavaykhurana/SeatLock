@@ -66,6 +66,8 @@ Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh 
 
 Public discovery loads in parallel with the session check. Booking and organizer bundles load on demand. JavaScript and JSON responses are compressed, fingerprinted assets cache for a year, and photos cache for one day. Personal API responses retain no-store headers.
 
+Docker builds fetch Maven Central artifacts through the Google-hosted mirror to avoid shared build-server rate limits. Local Maven commands keep their existing repository settings.
+
 The Docker image runs an extracted Spring Boot jar and defaults to C1 compilation through JDK_JAVA_OPTIONS=-XX:TieredStopAtLevel=1. This favors startup on shared CPU and may lower sustained throughput. Override that variable for a throughput-focused deployment and remeasure. Redis repository scanning is disabled, while Redis templates remain active. The database pool starts with one idle connection and retains its configured maximum.
 
 Render still spins a free web service down after 15 idle minutes. The next visit must wait for Render and Java to wake. These changes reduce application overhead. They cannot remove the platform's idle spin-down. Readiness, migration validation, database constraints and authorization remain enabled.
