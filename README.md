@@ -57,11 +57,11 @@ Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh 
 
 ## Verification and deployment
 
-The [full feature audit](docs/DEEP-QA.md) records 13 backend and 10 browser checks, outage simulations, load results, fixes and remaining limitations. Full browser tests require disposable admin and organizer credentials through QA_ACCOUNTS, matching the local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
+The [full feature audit](docs/DEEP-QA.md) records 13 backend and 10 browser checks, outage simulations, load results, fixes and remaining limitations. For full browser tests, set QA_ACCOUNTS to the absolute path of a JSON file containing admin and organizer objects, each with email and password matching the disposable local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
 
 
 - Java 21 and Docker required for `./mvnw verify`. Tests start a disposable PostgreSQL container. Redis is intentionally offline in the integration suite. Broker failure is simulated with Mockito.
-- With the stack running, use `cd frontend && npm ci && npm run build && npx playwright install chromium && npm run e2e`. For installed Chrome set LOCAL_CHROME=1. For Vite development use npm run dev.
+- With the stack running, use `cd frontend && npm ci && npm run build && npx playwright install chromium && npm run e2e -- --workers=1`. For installed Chrome set LOCAL_CHROME=1. For Vite development use npm run dev. Set API_TARGET to proxy requests to a different backend.
 - [Benchmark results and k6 commands](docs/BENCHMARKS.md) · [Architecture decisions](docs/DECISIONS.md) · [Interview guide](docs/INTERVIEW.md)
 - GitHub Actions verifies the Java build, Docker startup and Playwright flows. Render can deploy the root Dockerfile on passing checks. Use render.yaml and provide a dedicated PostgreSQL database via JDBC DATABASE_URL, DB_USER and DB_PASSWORD. Set SPRING_PROFILES_ACTIVE=prod, COOKIE_SECURE=true and JWT_SECRET of at least 32 random characters. The default dev profile uses local services. React is bundled in the jar. No separate frontend host is needed.
 
