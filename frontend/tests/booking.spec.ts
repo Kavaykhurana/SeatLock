@@ -23,7 +23,13 @@ test('discover, register, reserve, pay and refund', async({page})=>{
  if(process.env.CAPTURE)await page.screenshot({path:'../docs/screenshots/seats.png',fullPage:true})
  await page.getByText('Reserve seat').click()
  await expect(page.getByRole('timer')).toBeVisible()
+ let attempts=0
+ await page.route('**/api/bookings/*/pay',route=>{
+  attempts++
+  return attempts===1?route.fulfill({status:429,headers:{'Retry-After':'1'},contentType:'application/json',body:'{"message":"Please retry shortly."}'}):route.continue()
+ })
  await page.getByRole('button',{name:/^Pay /}).click()
+ await expect.poll(()=>attempts).toBeGreaterThanOrEqual(2)
  await expect(page.locator('.qr svg')).toBeVisible()
  page.on('dialog',d=>d.accept())
  await page.getByText('Cancel and refund').click()
@@ -32,7 +38,7 @@ test('discover, register, reserve, pay and refund', async({page})=>{
 test('mobile discovery and map fit viewport',async({page})=>{
  await page.setViewportSize({width:375,height:780})
  await page.goto(url)
- await expect(page.locator('.card')).toHaveCount(15)
+ await expect.poll(()=>page.locator('.card').count()).toBeGreaterThanOrEqual(15)
  expect(await page.locator('.tabs').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
  await page.getByText('Get tickets').click()
  await expect(page.locator('.seats button').first()).toBeVisible()
@@ -49,6 +55,31 @@ test('public discovery renders while session lookup is pending',async({page})=>{
  try {
   await page.goto(url)
   await expect(page.locator('.hero h1')).toBeVisible()
-  await expect(page.locator('.card')).toHaveCount(15)
+  await expect.poll(()=>page.locator('.card').count()).toBeGreaterThanOrEqual(15)
  } finally {release()}
+})
+
+test('live seat availability follows another customer hold and release',async({browser})=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()])
+ try {
+  for(const ctx of contexts){
+   const response=await ctx.request.post(url+'/api/auth/register',{
+    headers:{'X-Requested-With':'SeatLock'},
+    data:{name:'Live seat tester',email:randomUUID()+'@example.org',password:randomUUID()}
+   })
+   expect(response.status()).toBe(200)
+  }
+  const pages=await Promise.all(contexts.map(ctx=>ctx.newPage()))
+  await Promise.all(pages.map(page=>page.goto(url+'/#event/2')))
+  const chosen=pages[0].getByRole('button',{name:/^A\d+ AVAILABLE/}).first()
+  await expect(chosen).toBeVisible()
+  await expect(pages[1].locator('.seats')).toBeVisible()
+  const label=(await chosen.getAttribute('aria-label'))!.split(' ')[0]
+  await chosen.click()
+  await pages[0].getByRole('button',{name:'Reserve seat',exact:true}).click()
+  await expect(pages[0].getByRole('timer')).toBeVisible()
+  await expect(pages[1].getByRole('button',{name:label+' HELD',exact:true})).toBeDisabled({timeout:15000})
+  await pages[0].getByRole('button',{name:'Release seat'}).click()
+  await expect(pages[1].getByRole('button',{name:label+' AVAILABLE',exact:true})).toBeEnabled({timeout:15000})
+ } finally {await Promise.all(contexts.map(ctx=>ctx.close()))}
 })

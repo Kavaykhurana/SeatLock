@@ -26,6 +26,7 @@ class BookingTest {
     static final ObjectMapper json = new ObjectMapper();
     @Autowired JdbcTemplate db;
     @Autowired Inventory inventory;
+    @Autowired Outbox outbox;
     @Autowired TransactionTemplate tx;
     @Value("${local.server.port}") int port;
 
@@ -47,11 +48,15 @@ class BookingTest {
     }
 
     HttpResponse<String> http(String path,String cookies,String body,int expected) throws Exception {
+        return request(body==null?"GET":"POST",path,cookies,body,expected);
+    }
+
+    HttpResponse<String> request(String method,String path,String cookies,String body,int expected) throws Exception {
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+"/api/"+path))
                 .timeout(Duration.ofSeconds(10)).header("Content-Type","application/json");
         if (cookies!=null) req.header("X-Requested-With","SeatLock");
         if (cookies!=null && !cookies.isEmpty()) req.header("Cookie",cookies);
-        if (body!=null) req.POST(HttpRequest.BodyPublishers.ofString(body));
+        req.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));
         var response = client.send(req.build(),HttpResponse.BodyHandlers.ofString());
         assertEquals(expected,response.statusCode(),path+" "+response.body());
         return response;
@@ -109,6 +114,108 @@ class BookingTest {
         http("checkin",other,scan,200);
         http("checkin",other,scan,409);
         http(path+"/cancel",buyer,"{}",409);
+    }
+
+    String actor(String role) throws Exception {
+        String email=UUID.randomUUID()+"@example.org";
+        String session=register(email);
+        db.update("update users set role=? where email=?",role,email);
+        return session;
+    }
+
+    long createEvent(String organizer,boolean highDemand) throws Exception {
+        long venue=json.readTree(http("venues",organizer,
+                "{\"name\":\"Test Hall\",\"city\":\"Delhi\",\"rows\":2,\"cols\":6}",200).body()).get("id").asLong();
+        return json.readTree(http("events",organizer,json.writeValueAsString(Map.of(
+                "title","HTTP show","description","Integration journey","category","Culture",
+                "startsAt",java.time.Instant.now().plusSeconds(86400).toString(),"venueId",venue,
+                "highDemand",highDemand,"price",100,"premiumPrice",200)),200).body()).get("id").asLong();
+    }
+
+    @Test void organizerCatalogOwnershipAndRolesOverHttp() throws Exception {
+        String owner=actor("ORGANIZER"), other=actor("ORGANIZER"), customer=actor("CUSTOMER"), admin=actor("ADMIN");
+        http("venues",customer,null,403);
+        http("analytics",customer,null,403);
+        http("venues",owner,"{\"name\":\"Bad\",\"city\":\"Delhi\",\"rows\":0,\"cols\":1}",400);
+        long event=createEvent(owner,false);
+        var show=json.readTree(http("events/"+event,"",null,200).body());
+        long venue=show.get("venueId").asLong();
+        assertEquals(12,json.readTree(http("events/"+event+"/seats","",null,200).body()).size());
+        http("events",other,json.writeValueAsString(Map.of("title","Foreign venue","description","Denied",
+                "category","Music","startsAt",java.time.Instant.now().plusSeconds(86400).toString(),
+                "venueId",venue,"highDemand",false,"price",100,"premiumPrice",200)),404);
+        request("PATCH","events/"+event,other,"{\"active\":false}",404);
+        request("PATCH","events/"+event,customer,"{\"active\":false}",403);
+        request("PATCH","events/"+event,owner,"{\"active\":false}",200);
+        http("events/"+event,"",null,404);
+        http("events/"+event+"/seats","",null,404);
+        http("events/"+event,other,null,404);
+        http("events/"+event,owner,null,200);
+        request("PATCH","events/"+event,admin,"{\"active\":true}",200);
+        http("events/"+event,"",null,200);
+        var me=json.readTree(http("auth/me",customer,null,200).body());
+        long customerId=me.get("id").asLong();
+        request("PATCH","users/"+customerId,owner,"{\"role\":\"ADMIN\"}",403);
+        request("PATCH","users/"+customerId,admin,"{\"role\":\"INVALID\"}",400);
+        request("PATCH","users/"+customerId,admin,"{\"role\":\"ORGANIZER\"}",200);
+        http("venues",customer,null,200); // Existing sessions pick up role changes immediately.
+        long adminId=json.readTree(http("auth/me",admin,null,200).body()).get("id").asLong();
+        request("PATCH","users/"+adminId,admin,"{\"role\":\"CUSTOMER\"}",409);
+        assertTrue(json.readTree(http("analytics",owner,null,200).body()).isArray());
+    }
+
+    @Test void refundsIdempotencyAndNotificationsOverHttp() throws Exception {
+        String owner=actor("ORGANIZER"), buyer=actor("CUSTOMER"), other=actor("CUSTOMER");
+        long event=createEvent(owner,false);
+        var seats=json.readTree(http("events/"+event+"/seats","",null,200).body());
+        long seat=seats.get(0).get("id").asLong(), second=seats.get(1).get("id").asLong();
+        String body=json.writeValueAsString(Map.of("eventId",event,"seatId",seat,"key","refund"));
+        long id=json.readTree(http("bookings",buyer,body,200).body()).get("id").asLong();
+        assertEquals(id,json.readTree(http("bookings",buyer,body,200).body()).get("id").asLong());
+        http("bookings",buyer,json.writeValueAsString(Map.of("eventId",event,"seatId",second,"key","refund")),409);
+        http("bookings",other,json.writeValueAsString(Map.of("eventId",event,"seatId",seat,"key","taken")),409);
+        var paid=json.readTree(http("bookings/"+id+"/pay",buyer,"{}",200).body());
+        http("bookings/"+id+"/pay",buyer,"{}",200);
+        assertEquals("REFUNDED",json.readTree(http("bookings/"+id+"/cancel",buyer,"{}",200).body()).get("status").asString());
+        http("bookings/"+id+"/cancel",buyer,"{}",200);
+        http("bookings/"+id+"/pay",buyer,"{}",409);
+        http("checkin",owner,json.writeValueAsString(Map.of("token",paid.get("token").asString())),409);
+        http("checkin",owner,json.writeValueAsString(Map.of("token",id+"."+"A".repeat(43))),400);
+        http("checkin",owner,"{\"token\":\"bad\"}",400);
+        http("bookings",other,json.writeValueAsString(Map.of("eventId",event,"seatId",seat,"key","released")),200);
+        long notification=db.queryForObject("select id from outbox where booking_id=? and kind='REFUNDED'",Long.class,id);
+        outbox.project(Long.toString(notification));
+        outbox.project(Long.toString(notification));
+        assertEquals(1,db.queryForObject("select count(*) from notifications where id=?",Integer.class,notification));
+        assertEquals(1,db.queryForObject("select total from event_counts where event_id=? and kind='REFUNDED'",Integer.class,event));
+        var inbox=json.readTree(http("notifications",buyer,null,200).body());
+        assertTrue(java.util.stream.StreamSupport.stream(inbox.spliterator(),false).anyMatch(n->n.get("id").asLong()==notification));
+        assertFalse(java.util.stream.StreamSupport.stream(json.readTree(http("notifications",other,null,200).body()).spliterator(),false)
+                .anyMatch(n->n.get("id").asLong()==notification));
+    }
+
+    @Test void highDemandQueueAndHoldQuotaOverHttp() throws Exception {
+        String owner=actor("ORGANIZER"), buyer=actor("CUSTOMER");
+        long event=createEvent(owner,true);
+        var seats=json.readTree(http("events/"+event+"/seats","",null,200).body());
+        String first=json.writeValueAsString(Map.of("eventId",event,"seatId",seats.get(0).get("id").asLong(),"key","q0"));
+        http("bookings",buyer,first,403);
+        assertTrue(json.readTree(http("events/"+event+"/queue",buyer,"{}",200).body()).get("admitted").asBoolean());
+        for (int i=0;i<4;i++) http("bookings",buyer,json.writeValueAsString(Map.of(
+                "eventId",event,"seatId",seats.get(i).get("id").asLong(),"key","q"+i)),200);
+        http("bookings",buyer,json.writeValueAsString(Map.of("eventId",event,
+                "seatId",seats.get(4).get("id").asLong(),"key","q4")),409);
+        request("PATCH","events/"+event,owner,"{\"active\":false}",200);
+        http("events/"+event+"/queue",buyer,"{}",409);
+    }
+
+    @Test void waitingRoomAdmissionRaceAndDuplicateProjection() throws Exception {
+        String owner=actor("ORGANIZER");
+        long event=createEvent(owner,true);
+        var users=LongStream.generate(this::user).limit(16).boxed().toList();
+        assertEquals(16,Collections.frequency(race(users.stream().<Runnable>map(u->()->inventory.join(u,event)).toList()),200));
+        assertEquals(1,db.queryForObject("select count(*) from waiting_room where event_id=? and admitted_until is not null",Integer.class,event));
+        assertEquals(16,db.queryForObject("select count(*) from waiting_room where event_id=?",Integer.class,event));
     }
 
     long user() {

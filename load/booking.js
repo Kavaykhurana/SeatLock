@@ -1,6 +1,6 @@
 import http from 'k6/http';
 import { Counter, Rate } from 'k6/metrics';
-import { fail } from 'k6';
+import { fail, sleep } from 'k6';
 
 const base = __ENV.BASE_URL || 'http://localhost:8080';
 const vus = Number(__ENV.USERS || 100);
@@ -10,6 +10,7 @@ const confirmed = new Counter('successful_bookings');
 const conflicts = new Counter('conflicts');
 const throttled = new Counter('throttled');
 const errors = new Rate('unexpected_errors');
+const paymentRetries = new Counter('payment_retries');
 
 export const options = {
   setupTimeout: '12m',
@@ -56,8 +57,14 @@ export default function ({ tokens, run, eventId, seatId }) {
   throttled.add(Number(response.status === 429));
   let paid = false;
   if (won) {
-    const payment = http.post(base + '/api/bookings/' + response.json('id') + '/pay', '{}',
-      { headers, tags: { phase: 'pay' } });
+    let payment;
+    for(let attempt=0;attempt<4;attempt++){
+    payment = http.post(base + '/api/bookings/' + response.json('id') + '/pay', '{}',
+      { headers, tags: { phase: 'pay' }, responseCallback: http.expectedStatuses(200,429) });
+    if(payment.status!==429)break;
+    paymentRetries.add(1);sleep(1);
+    }
+    if(payment.status!==200)console.error('Payment failed status='+payment.status+' body='+payment.body);
     paid = payment.status === 200 && payment.json('status') === 'CONFIRMED';
   }
   confirmed.add(Number(paid));

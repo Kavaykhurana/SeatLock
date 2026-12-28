@@ -19,6 +19,22 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: ./mvnw -B -ntp verify
+      - name: Create disposable QA accounts
+        run: |
+          python3 - <<'PYTHON'
+          import json,os,secrets
+          from pathlib import Path
+          accounts={r:dict(email='ci-'+r+'@seatlock.test',password=secrets.token_urlsafe(24)) for r in ('admin','organizer')}
+          path=Path(os.environ['RUNNER_TEMP'])/'seatlock-qa.json'
+          path.write_text(json.dumps(accounts))
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'],'a') as env:
+              env.write('QA_ACCOUNTS='+str(path)+'\n')
+              for role,values in accounts.items():
+                  for key,value in values.items():
+                      if key=='password': print('::add-mask::'+value)
+                      env.write(role.upper()+'_'+key.upper()+'='+value+'\n')
+          PYTHON
       - run: docker compose up --build --wait --wait-timeout 180 app
       - run: |
           curl -fsS http://localhost:28080/readyz
@@ -27,7 +43,7 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-          npm run e2e
+          npm run e2e -- --workers=1
       - if: failure()
         run: docker compose logs --tail=100 app
       - if: always()

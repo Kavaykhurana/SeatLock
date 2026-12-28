@@ -80,7 +80,8 @@ class DeliveryConfig {
     @Bean NewTopic eventsTopic() { return TopicBuilder.name("seatlock.events").partitions(3).replicas(1).build(); }
     @Bean NewTopic deadTopic() { return TopicBuilder.name("seatlock.events.DLT").partitions(3).replicas(1).build(); }
     @Bean CommonErrorHandler deliveryErrors(KafkaTemplate<String,String> kafka) {
-        var recoverer = new DeadLetterPublishingRecoverer(kafka);
+        var recoverer = new DeadLetterPublishingRecoverer(kafka,(record,error) ->
+            new org.apache.kafka.common.TopicPartition(record.topic()+".DLT",record.partition()));
         recoverer.setFailIfSendResultIsError(true);
         return new DefaultErrorHandler(recoverer,new FixedBackOff(1000,3));
     }

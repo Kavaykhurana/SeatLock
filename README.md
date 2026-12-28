@@ -53,9 +53,12 @@ GET /api/events and /api/events/{id}/seats are public. GET /api/bookings and /ap
 
 The outbox commits with the booking. Its numeric ID correlates Kafka messages with immutable event details. Publishing retries pending rows after failure. The seatlock.events consumer retries three times before seatlock.events.DLT. Investigate the fault, then replay the original message with the same ID. Notification insertion and analytics counting share a transaction and deduplicate by ID. Delivery is at least once and projections can lag. Without Kafka the same projection runs directly from the durable outbox.
 
-Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh credentials in HttpOnly SameSite cookies. Roles and sessions are checked server-side. Cross-origin API writes cannot supply the required custom header without a successful preflight. Production requires HTTPS, secure cookies and a persistent random JWT_SECRET. Redis counters fall back to SQL during outages. A 32-write semaphore returns 429 under pressure. Account and check-in actions are logged. Keep management port 9091 internal.
+Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh credentials in HttpOnly SameSite cookies. Roles and sessions are checked server-side. Cross-origin API writes cannot supply the required custom header without a successful preflight. Production requires HTTPS, secure cookies and a persistent random JWT_SECRET. Redis counters fall back to SQL during outages. A 32-write semaphore returns 429 under pressure. Idempotent payment and cancellation calls retry short 429 responses up to three times. Account and check-in actions are logged. Keep management port 9091 internal.
 
 ## Verification and deployment
+
+The [full feature audit](docs/DEEP-QA.md) records 13 backend and 10 browser checks, outage simulations, load results, fixes and remaining limitations. Full browser tests require disposable admin and organizer credentials through QA_ACCOUNTS, matching the local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
+
 
 - Java 21 and Docker required for `./mvnw verify`. Tests start a disposable PostgreSQL container. Redis is intentionally offline in the integration suite. Broker failure is simulated with Mockito.
 - With the stack running, use `cd frontend && npm ci && npm run build && npx playwright install chromium && npm run e2e`. For installed Chrome set LOCAL_CHROME=1. For Vite development use npm run dev.

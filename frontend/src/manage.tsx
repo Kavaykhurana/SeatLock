@@ -35,7 +35,7 @@ export function Manage({events,user,rev,update}:{events:Show[];user:User;rev:num
  <label>Title<input required name="title"/></label><label>Description<textarea name="description" required/></label>
  <label>Category<input name="category" required/></label>
  <label>Start (local time)<input type="datetime-local" required name="startsAt"/></label>
- <label>Venue<select required name="venueId">{venues?.map(v=><option value={v.id} key={v.id}>{v.name}, {v.city}</option>)}</select></label>
+ <label>Venue<select aria-label="Venue" required name="venueId">{venues?.map(v=><option value={v.id} key={v.id}>{v.name}, {v.city}</option>)}</select></label>
  <label>Standard ₹<input required type="number" min="1" name="price"/></label>
  <label>Premium ₹ (front quarter)<input required type="number" min="1" name="premiumPrice"/></label>
  <label><input type="checkbox" name="highDemand"/> Enable waiting room</label><button disabled={pending||!venues?.length}>Publish</button></form></div>

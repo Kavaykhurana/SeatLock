@@ -8,7 +8,17 @@ export const money=(amount:number)=>'₹'+amount.toLocaleString('en-IN')
 export const date=(time:string)=>new Date(time).toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST'
 let refreshing:Promise<Response>|undefined
 export async function api<T=unknown>(path:string,body?:object,method=body?'POST':'GET'):Promise<T>{
- const send=()=>fetch('/api/'+path,{method,body:JSON.stringify(body),headers:{'Content-Type':'application/json','X-Requested-With':'SeatLock'}})
+ const send=async()=>{
+  const request=()=>fetch('/api/'+path,{method,body:JSON.stringify(body),headers:{'Content-Type':'application/json','X-Requested-With':'SeatLock'}})
+  let response=await request()
+  // Only idempotent payment/cancellation calls can be retried automatically.
+  for(let attempt=0;response.status===429&&attempt<3&&/^bookings\/\d+\/(pay|cancel)$/.test(path);attempt++){
+   const delay=Math.min(5,Math.max(1,Number(response.headers.get('Retry-After'))||1))
+   await new Promise(resolve=>setTimeout(resolve,delay*1000))
+   response=await request()
+  }
+  return response
+ }
  let res=await send()
  if(res.status===401 && (!path.startsWith('auth/')||path==='auth/me')){
  const session=await (refreshing??=fetch('/api/auth/refresh',{method:'POST',headers:{'X-Requested-With':'SeatLock'}}).finally(()=>refreshing=undefined))
