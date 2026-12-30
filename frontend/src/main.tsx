@@ -81,7 +81,7 @@ function Page({route,user,done}:{route:string;user:User|null;done:(u:User)=>void
  if(page==='auth'||(!user&&page&&page!=='event'))return <Auth done={done}/>
  if(page==='alerts'&&notes)return <section className="stack"><h1>Notifications</h1>{notes.length?notes.map(n=><article className="paper" key={n.id}>{n.message}<br/><small>{date(n.createdAt)}</small></article>):<p>No notifications yet.</p>}</section>
  if(page==='event'&&event)return <><a className="row back" href="#"><ArrowLeft/> All events</a><div className="split paper"><img className="detail" src={photo(event)} alt=""/><div className="stack"><h1>{event.title}</h1><span><CalendarDays/> {date(event.startsAt)}</span><span><MapPin/> {event.venue}, {event.city}</span><p>{event.description}</p><b>From {money(event.minPrice)}</b></div></div><BookingPage event={event} user={user} rev={rev} update={update}/></>
- if(page==='wallet'||page==='checkout')return <Wallet id={Number(id)} rev={rev} update={update}/>
+ if(page==='wallet'||page==='checkout')return <Wallet id={page==='checkout'?Number(id):undefined} rev={rev} update={update}/>
  if(page==='manage'&&events&&user?.role!=='CUSTOMER'&&user)return <Manage events={events} user={user} rev={rev} update={update}/>
  if(!page&&events)return <Discover events={events}/>
  if(!['event','','alerts','manage'].includes(page)||page==='manage'&&user?.role==='CUSTOMER')return <a href="#">Back to discovery</a>

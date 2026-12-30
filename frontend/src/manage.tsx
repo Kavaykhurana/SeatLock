@@ -12,7 +12,8 @@ export function Manage({events,user,rev,update}:{events:Show[];user:User;rev:num
  for(const k of ['rows','cols','venueId','price','premiumPrice'])if(k in data)data[k]=Number(data[k])
  if(path==='events'){data.startsAt=new Date(String(data.startsAt)).toISOString();data.highDemand=!!data.highDemand}
  set('')
- run(async()=>{await api(path,data);form.reset();update();set(success)})
+ run(async()=>{const result=await api<{count:number}>(path,data)
+ form.reset();update();set(path==='checkin'&&result.count>1?success+' · '+result.count+' guests admitted':success)})
  }}
  return <section className="stack"><h1>{user.role==='ADMIN'?'Admin':'Organizer'} studio</h1>
  <form className="paper row" onSubmit={submit('checkin','Ticket checked in')}><input required name="token" placeholder="Signed ticket code" aria-label="Ticket code"/><button disabled={pending}>Check in</button></form>

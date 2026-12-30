@@ -105,3 +105,48 @@ nav{gap:16px;font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 aside{text-align:center;margin:-4px auto 16px;font-size:14px;color:#62584c}
+.order{width:min(100%,680px);margin:auto}
+.breakdown{display:grid;gap:10px;font-variant-numeric:tabular-nums}
+.breakdown b{border-top:1px solid #ebeadf;padding-top:12px;font-size:21px}
+[role=timer]{font-variant-numeric:tabular-nums;color:#a1290c;font-weight:600}
+.tickets article{flex-direction:column;align-items:stretch;padding:24px}
+.tickets h2{font-size:28px}
+.tickets .qr{border-top:1px dashed #aaa497;padding-top:20px;margin-top:auto}
+.split.paper{padding:16px;grid-template-columns:24% 1fr;gap:24px;align-items:center;margin-bottom:14px}
+.split.paper .stack{display:flex;flex-flow:row wrap;gap:6px 22px}
+.split.paper h1{font-size:clamp(30px,3vw,44px);width:100%}
+.split.paper p{width:100%;color:#645a50}
+.split.paper .detail{height:144px}
+.back{margin-bottom:12px}
+.picker{display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:auto auto 90px 1fr;gap:10px 32px;padding:22px 28px;align-items:start}
+.map-title h2{font-size:32px}
+.quick,.summary{grid-column:2;gap:10px}
+.quick{grid-row:1/4}
+.quick label{font-weight:600}
+.quick input{width:86px}
+.quick button{flex:1}
+.summary{grid-row:4;border-top:1px solid #dedcd0;padding-top:12px}
+.summary .plain{padding:8px 4px;text-decoration:underline}
+.selection{font-size:21px;font-variant-numeric:tabular-nums}
+.labels{overflow:auto;max-height:6.2em;line-height:1.5}
+.picker .scroll{--seat:33px;grid-column:1;grid-row:3/5;max-height:46vh}
+.stage{padding:5px;margin-bottom:12px}
+.seats{gap:5px}
+.seats button{height:var(--seat)}
+.tickets .order{margin:0}
+@media(max-width:950px){
+.picker{display:flex;flex-direction:column;align-items:stretch;padding:16px;gap:12px}
+.picker .scroll{--seat:36px;max-height:34vh}
+.split.paper{gap:14px}
+.quick,.summary{gap:6px}
+.quick button{flex:initial}
+.quick small{font-size:14px}
+}
+@media(max-width:650px){
+.split.paper{grid-template-columns:1fr}
+.split.paper .detail{height:100px}
+.split.paper .stack{font-size:14px}
+.map-title h2{font-size:25px}
+.quick button{padding:12px 16px;flex:1}
+.quick input{width:72px}
+}

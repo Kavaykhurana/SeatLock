@@ -1,6 +1,7 @@
 package seatlock;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -29,20 +30,27 @@ public class Inventory {
         this.capacity = capacity;
     }
 
-    public long hold(long user, long event, long seat, String key) {
-        if (key == null || key.isBlank() || key.length() > 128 || key.indexOf(0) >= 0)
+    // The first booking owns the client key. Additional seats refer to its immutable id.
+    private static final String MEMBER = "seatlock:group:v1:";
+
+    private static void validateKey(String key) {
+        if (key == null || key.isBlank() || key.length() > 128 || key.indexOf(0) >= 0 || key.startsWith(MEMBER))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid booking key");
+    }
+
+    public long hold(long user, long event, long seat, String key) {
+        validateKey(key);
         // Redis accelerates retries only. Validate even a cache hit against immutable DB fields.
         String cacheKey = "seatlock:hold:" + user + ":" + key;
         try {
             String cached = redis.opsForValue().get(cacheKey);
             if (cached != null && exists("""
-                select 1 from bookings where id=? and user_id=? and event_id=? and seat_id=? and request_key=?
+                select 1 from bookings where id=? and user_id=? and event_id=? and seat_id=? and request_key=? and group_id is null
                 """, Long.parseLong(cached), user, event, seat, key)) return Long.parseLong(cached);
         } catch (DataAccessException | NumberFormatException ignored) {
             // A miss or outage follows the normal PostgreSQL path.
         }
-        long id = tx.execute(ignored -> reserve(user, event, seat, key));
+        long id = tx.execute(ignored -> reserve(user, event, List.of(seat), key).getFirst());
         try {
             redis.opsForValue().set(cacheKey, Long.toString(id), Duration.ofMinutes(5));
         } catch (DataAccessException ignored) {
@@ -51,76 +59,126 @@ public class Inventory {
         return id;
     }
 
-    private long reserve(long user, long event, long seat, String key) {
+    private static List<Long> group(List<Long> ids) {
+        if (ids == null || ids.size() < 2 || ids.size() > 50 || ids.stream().anyMatch(id -> id == null || id <= 0)
+            || ids.stream().distinct().count() != ids.size())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose 2 to 50 distinct IDs");
+        return ids.stream().sorted().toList();
+    }
+
+    @Transactional
+    public List<Long> holdGroup(long user, long event, List<Long> seats, String key) {
+        validateKey(key);
+        return reserve(user, event, group(seats), key);
+    }
+
+    private List<Long> reserve(long user, long event, List<Long> seats, String key) {
         // Serialize retries and hold quota checks across seats for this user.
         db.queryForObject("select id from users where id=? for no key update", Long.class, user);
         var previous = db.queryForList("""
-            select id,seat_id,event_id from bookings where user_id=? and request_key=?
+            select b.id,b.seat_id,b.event_id from bookings root
+            join bookings b on b.id=root.id or b.group_id=root.id
+            where root.user_id=? and root.request_key=? order by b.id
             """, user, key);
         if (!previous.isEmpty()) {
-            var row = previous.getFirst();
-            if (!row.get("seat_id").equals(seat) || !row.get("event_id").equals(event))
-                throw conflict("Booking key already used for another seat");
-            return (long) row.get("id");
+            if (!previous.getFirst().get("event_id").equals(event)
+                || !previous.stream().map(row -> row.get("seat_id")).toList().equals(seats))
+                throw conflict("Booking key already used for another selection");
+            return previous.stream().map(row -> (Long) row.get("id")).toList();
         }
-        if (!exists("select 1 from seats where id=? and event_id=? for update", seat, event))
+
+        Long[] selected = seats.toArray(Long[]::new);
+        if (db.queryForList("""
+            select id from seats where event_id=? and id=any(?) order by id for update
+            """, Long.class, event, selected).size() != seats.size())
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Seat not found");
         if (demand(event) && !exists("""
             select 1 from waiting_room where event_id=? and user_id=? and admitted_until>clock_timestamp() for share
             """, event, user)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Join the waiting room first");
         // A fresh READ COMMITTED statement sees the previous holder after a lock wait.
-        expire("seat_id=?", seat);
-        if (exists("select 1 from bookings where seat_id=? and status in ('HELD','CONFIRMED')", seat))
+        expire("""
+            select distinct coalesce(group_id,id) id from bookings
+            where seat_id=any(?) and status='HELD' and expires_at<=statement_timestamp()
+            """, (Object) selected);
+        if (exists("select 1 from bookings where seat_id=any(?) and status in ('HELD','CONFIRMED')", (Object) selected))
             throw conflict("Seat already taken");
         if (exists("""
             select 1 from bookings where user_id=? and event_id=? and status='HELD'
-            and expires_at>clock_timestamp() offset 3
-            """, user, event)) throw conflict("Four active holds per event allowed");
-        long id = db.queryForObject("""
-            insert into bookings(user_id,event_id,seat_id,request_key,status,expires_at)
-            values (?,?,?,?,'HELD',clock_timestamp()+interval '5 minutes') returning id
-            """, Long.class, user, event, seat, key);
-        emit("HELD", id, event);
-        return id;
+            and expires_at>statement_timestamp() offset ?
+            """, user, event, 50 - seats.size())) throw conflict("At most 50 active holds per event");
+
+        var ids = db.queryForList("""
+            with root as (select nextval('bookings_id_seq') id), inserted as (
+                insert into bookings(id,user_id,event_id,seat_id,request_key,group_id,status,expires_at)
+                select case when pos=1 then root.id else nextval('bookings_id_seq') end, ?, ?, seat_id,
+                       case when pos=1 then ? else ? || root.id || ':' || (pos-1) end,
+                       case when ? > 1 then root.id end, 'HELD', statement_timestamp()+interval '5 minutes'
+                from root cross join unnest(?::bigint[]) with ordinality as selection(seat_id,pos)
+                returning id
+            ) select id from inserted order by id
+            """, Long.class, user, event, key, MEMBER, seats.size(), selected);
+        emit("HELD", ids.getFirst(), event);
+        return ids;
     }
 
     @Transactional
     public void pay(long user, long booking) {
-        var row = lock(user, booking);
-        if ("CONFIRMED".equals(row.get("status"))) return;
-        long event = (long) row.get("event_id");
-        demand(event);
-        if (db.update("""
-            update bookings set status='CONFIRMED', updated_at=clock_timestamp()
-            where id=? and status='HELD' and expires_at>clock_timestamp()
-            """, booking) != 1) throw conflict("Reservation no longer payable");
-        emit("PAYMENT_CONFIRMED", booking, event);
-        emit("CONFIRMED", booking, event);
+        change(user, List.of(booking), true);
     }
 
     @Transactional
     public void cancel(long user, long booking) {
-        var row = lock(user, booking);
-        if ((boolean) row.get("checked_in")) throw conflict("Ticket already used");
-        String status = (String) row.get("status");
-        if ("CANCELLED".equals(status) || "REFUNDED".equals(status)) return;
-        String next = switch (status) {
-            case "HELD" -> "CANCELLED";
-            case "CONFIRMED" -> "REFUNDED";
-            default -> throw conflict("Reservation expired");
-        };
-        if (db.update("""
-            update bookings set status=?, updated_at=clock_timestamp()
-            where id=? and (status='CONFIRMED' or expires_at>clock_timestamp())
-            """, next, booking) != 1) throw conflict("Reservation expired");
-        emit(next, booking, (long) row.get("event_id"));
+        change(user, List.of(booking), false);
     }
 
-    private Map<String,Object> lock(long user, long booking) {
-        return db.queryForList("""
-            select status,event_id,checked_in from bookings where id=? and user_id=? for update
-            """, booking, user).stream().findFirst().orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found"));
+    @Transactional
+    public List<Long> payGroup(long user, List<Long> ids) {
+        return change(user, group(ids), true);
+    }
+
+    @Transactional
+    public List<Long> cancelGroup(long user, List<Long> ids) {
+        return change(user, group(ids), false);
+    }
+
+    private List<Long> change(long user, List<Long> ids, boolean payment) {
+        long first = ids.getFirst();
+        // Lock only one stored order, always head first, even for a malformed selection.
+        var rows = db.queryForList("""
+            select id,group_id,status,event_id,checked_in from bookings
+            where user_id=? and (id=? or group_id=?) order by id for update
+            """, user, first, first);
+        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Booking not found");
+        var head = rows.getFirst();
+        if ((head.get("group_id") == null) != (ids.size() == 1)
+            || !rows.stream().map(row -> row.get("id")).toList().equals(ids))
+            throw conflict("Submit all bookings from one order");
+        long event = (long) head.get("event_id");
+        String status = (String) head.get("status");
+        if (rows.stream().anyMatch(row -> !status.equals(row.get("status")) || !row.get("event_id").equals(event)))
+            throw conflict("Inconsistent order");
+        String next;
+        if (payment) {
+            if ("CONFIRMED".equals(status)) return ids;
+            if (!"HELD".equals(status)) throw conflict("Reservation no longer payable");
+            demand(event);
+            next = "CONFIRMED";
+        } else {
+            if (rows.stream().anyMatch(row -> (boolean) row.get("checked_in"))) throw conflict("Ticket already used");
+            if ("CANCELLED".equals(status) || "REFUNDED".equals(status)) return ids;
+            next = switch (status) {
+                case "HELD" -> "CANCELLED";
+                case "CONFIRMED" -> "REFUNDED";
+                default -> throw conflict("Reservation expired");
+            };
+        }
+        if (db.update("""
+            update bookings set status=?, updated_at=statement_timestamp()
+            where id=any(?) and (status='CONFIRMED' or expires_at>statement_timestamp())
+            """, next, ids.toArray(Long[]::new)) != ids.size()) throw conflict("Reservation expired");
+        if (payment) emit("PAYMENT_CONFIRMED", first, event);
+        emit(next, first, event);
+        return ids;
     }
 
     private boolean demand(long event) {
@@ -141,21 +199,24 @@ public class Inventory {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
 
-    private void expire(String predicate, Object... args) {
+    private void expire(String candidates, Object... args) {
         db.update("""
-            with expired as (
-                update bookings set status='EXPIRED', updated_at=clock_timestamp()
-                where status='HELD' and expires_at<=statement_timestamp() and %s returning id,event_id
+            with roots as (%s), locked as (
+                select b.id from roots r join bookings b on b.id=r.id or b.group_id=r.id
+                where b.status='HELD' order by b.id for update of b
+            ), expired as (
+                update bookings b set status='EXPIRED', updated_at=statement_timestamp()
+                from locked where b.id=locked.id returning coalesce(b.group_id,b.id) as root,b.event_id
             )
-            insert into outbox(kind,booking_id,event_id) select 'EXPIRED',id,event_id from expired
-            """.formatted(predicate), args);
+            insert into outbox(kind,booking_id,event_id) select distinct 'EXPIRED',root,event_id from expired
+            """.formatted(candidates), args);
     }
 
     @Scheduled(fixedDelay = 1000)
     public void cleanup() {
         expire("""
-            id in (select id from bookings where status='HELD' and expires_at<=statement_timestamp()
-                   order by expires_at limit 500 for update skip locked)
+            select id from bookings where status='HELD' and expires_at<=statement_timestamp()
+                and (group_id is null or id=group_id) order by expires_at,id limit 500 for update skip locked
             """);
         db.update("delete from rate_limits where expires_at<=statement_timestamp()");
         db.queryForList("select distinct event_id from waiting_room where " + STALE, Long.class)

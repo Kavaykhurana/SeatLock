@@ -2,7 +2,13 @@
 
 Three specialists started the backend, browser and infrastructure audit. Two sessions exhausted their usage quota after writing tests. The primary agent completed and debugged their work and the infrastructure checks. No production accounts or real payments were used.
 
-## Verified coverage
+## Group checkout
+
+The 50-seat release passed 16 Java tests and 11 browser tests against an isolated PostgreSQL database. The browser suite covers selection on a 375px viewport, recovery through sign-in and checkout reload, one payment, one QR, a full refund, and a second 50-person order with organizer check-in and duplicate rejection. HTTP and database assertions cover the 51-seat rejection, quota across requests, key reuse, overlapping 50-seat holds, one payment event on retry, group expiry, partial-order rejection and refund refusal after admission.
+
+The [recorded demo](SeatLock-50-tickets.mp4) uses a disposable local account and simulated payment. Its order was refunded after recording.
+
+## Original audit coverage
 
 | Area | Evidence and outcome |
 |---|---|
@@ -13,13 +19,13 @@ Three specialists started the backend, browser and infrastructure audit. Two ses
 | Reservation and checkout | Selection survives sign-in, timer renders, holds release, payments confirm, refunds release inventory, retries retain the same booking. A forced 429 payment response recovered automatically. |
 | Tickets | Wallet history and status, signed QR rendering, clipboard copy, owner-organizer check-in, duplicate check-in rejection and checked-in refund rejection passed. |
 | Live availability | Two separate browser sessions observed a seat become HELD after another buyer reserved it and AVAILABLE after release. SSE emitted refresh messages. |
-| Waiting room | Browser guest signs in, joins and is admitted. HTTP tests cover admission enforcement, four-hold quota, event closure and a 16-user concurrent admission race with one configured slot. |
+| Waiting room | Browser guest signs in, joins and is admitted. HTTP tests cover admission enforcement, the original four-hold quota (now 50 seats), event closure and a 16-user concurrent admission race with one configured slot. |
 | Security and concurrency | Unauthorized history/payment/cancellation/check-in, altered QR tokens, booking retries, competing seat holds, cancellation/payment race, expiration/payment race, rollback and notification ownership passed. |
 | Delivery and failures | Redis outage retained reservation idempotency and readiness. Kafka outage allowed payment, left three pending outbox rows and recovered all projections after restart. Triplicate messages left notification/projection counts unchanged. |
 | Database rollback | Injected an outbox failure, received HTTP 500, and confirmed booking count stayed unchanged. Removed the trigger and retried successfully. |
 | Operations | Readiness, Swagger UI, OpenAPI, SSE, Grafana health and a healthy Prometheus scrape passed. Malformed event reached seatlock.events.DLT after the fix. |
 
-Final local suite: **13 Java tests and 10 browser tests passed**. Browser suite completed in 23.2 seconds on its final run. Tests use real PostgreSQL and the full local Kafka/Redis stack for failure checks. Java tests also exercise an unreachable Redis port and a mocked broker failure. The HTTP integration suite uses Testcontainers. Initial attempts interrupted by Colima shutdown or missing services are excluded from passed results. Retests on a pinned Docker Desktop engine completed.
+Original local suite: **13 Java tests and 10 browser tests passed**. Browser suite completed in 23.2 seconds on its final run. Tests use real PostgreSQL and the full local Kafka/Redis stack for failure checks. Java tests also exercise an unreachable Redis port and a mocked broker failure. The HTTP integration suite uses Testcontainers. Initial attempts interrupted by Colima shutdown or missing services are excluded from passed results. Retests on a pinned Docker Desktop engine completed.
 
 ## Bugs and corrections
 

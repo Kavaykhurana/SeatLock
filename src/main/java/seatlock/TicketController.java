@@ -131,7 +131,7 @@ public class TicketController {
     }
 
     private static final String BOOKINGS = """
-        SELECT b.id,b.event_id "eventId",b.seat_id "seatId",e.title,s.label,s.price,
+        SELECT b.id,b.group_id "groupId",b.event_id "eventId",b.seat_id "seatId",e.title,s.label,s.price,
           CASE WHEN b.status='HELD' AND b.expires_at<=statement_timestamp() THEN 'EXPIRED'
                ELSE b.status END status,b.expires_at "expiresAt",b.checked_in "checkedIn"
         FROM bookings b JOIN events e ON e.id=b.event_id JOIN seats s ON s.id=b.seat_id
@@ -150,7 +150,10 @@ public class TicketController {
     }
 
     private Map<String,Object> ticket(Map<String,Object> row) {
-        row.put("token","CONFIRMED".equals(row.get("status")) ? signed((Long)row.get("id")) : null);
+        Long id = (Long) row.get("id");
+        boolean primary = row.get("groupId") == null || id.equals(row.get("groupId"));
+        row.put("token",primary && "CONFIRMED".equals(row.get("status"))
+                && !Boolean.TRUE.equals(row.get("checkedIn")) ? signed(id) : null);
         return row;
     }
     private Map<String,Object> booking(Authentication a,long id) {
@@ -164,6 +167,26 @@ public class TicketController {
     @PostMapping("/bookings")
     public Map<String,Object> hold(Authentication a,@Valid @RequestBody RequestSeat r) {
         return booking(a,inventory.hold(uid(a),r.eventId,r.seatId,r.key));
+    }
+    record GroupHold(@Positive long eventId, List<Long> seatIds, @NotBlank @Size(max=128) String key) {}
+    record GroupBookings(List<Long> ids) {}
+
+    private List<Map<String,Object>> tickets(Authentication a, List<Long> ids) {
+        return db.queryForList(BOOKINGS+" AND b.group_id=? ORDER BY b.id",uid(a),ids.getFirst())
+                .stream().map(this::ticket).toList();
+    }
+
+    @PostMapping("/bookings/group")
+    public List<Map<String,Object>> holdGroup(Authentication a,@Valid @RequestBody GroupHold r) {
+        return tickets(a,inventory.holdGroup(uid(a),r.eventId,r.seatIds,r.key));
+    }
+    @PostMapping("/bookings/group/pay")
+    public List<Map<String,Object>> payGroup(Authentication a,@RequestBody GroupBookings r) {
+        return tickets(a,inventory.payGroup(uid(a),r.ids));
+    }
+    @PostMapping("/bookings/group/cancel")
+    public List<Map<String,Object>> cancelGroup(Authentication a,@RequestBody GroupBookings r) {
+        return tickets(a,inventory.cancelGroup(uid(a),r.ids));
     }
     @PostMapping("/bookings/{id}/pay")
     public Map<String,Object> pay(Authentication a,@PathVariable long id) {
@@ -180,7 +203,7 @@ public class TicketController {
         return inventory.join(uid(a),id);
     }
     record Scan(@NotNull @Pattern(regexp="[1-9][0-9]{0,18}[.][a-zA-Z0-9_-]{43}") String token) {}
-    @PreAuthorize(MANAGE) @PostMapping("/checkin")
+    @Transactional @PreAuthorize(MANAGE) @PostMapping("/checkin")
     public Map<String,Object> scan(Authentication a,@Valid @RequestBody Scan r) {
         long id;
         try {
@@ -190,13 +213,21 @@ public class TicketController {
         }
         if (!MessageDigest.isEqual(signed(id).getBytes(UTF_8),r.token.getBytes(UTF_8)))
             throw new ResponseStatusException(BAD_REQUEST,"Invalid ticket");
-        if (db.update("""
-             UPDATE bookings b SET checked_in=true,updated_at=clock_timestamp()
-             FROM events e WHERE b.event_id=e.id AND b.id=? AND (e.owner_id=? OR ?)
-             AND b.status='CONFIRMED' AND NOT b.checked_in
-             """,id,uid(a),admin(a))!=1)
+        // Use the same lock order as payment and refund. A scan admits every member or none.
+        var seats = db.queryForList("""
+            SELECT b.status,b.checked_in FROM bookings b JOIN events e ON e.id=b.event_id
+            WHERE ((b.id=? AND b.group_id IS NULL) OR b.group_id=?) AND (e.owner_id=? OR ?)
+            ORDER BY b.id FOR UPDATE OF b
+            """,id,id,uid(a),admin(a));
+        if (seats.isEmpty() || seats.stream().anyMatch(s ->
+                !"CONFIRMED".equals(s.get("status")) || (boolean)s.get("checked_in")))
             throw new ResponseStatusException(CONFLICT,"Ticket unavailable or already checked in");
-        log.info("Check-in actor={} booking={}",uid(a),id);
-        return Map.of("id",id,"checkedIn",true);
+        int count = db.update("""
+            UPDATE bookings SET checked_in=true,updated_at=clock_timestamp()
+            WHERE (id=? AND group_id IS NULL) OR group_id=?
+            """,id,id);
+        if (count != seats.size()) throw new ResponseStatusException(CONFLICT,"Invalid booking");
+        log.info("Check-in actor={} booking={} count={}",uid(a),id,count);
+        return Map.of("id",id,"checkedIn",true,"count",count);
     }
 }

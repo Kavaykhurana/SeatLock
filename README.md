@@ -1,9 +1,15 @@
 # SeatLock
 
-A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse 15 fictional events, pick a seat, pay in a simulation and present a signed QR code. Organizers manage venues, pause sales, enter ticket codes for check-in and track revenue. Administrators also manage account roles. No money moves.
+A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse 15 fictional events, select up to 50 seats, pay once in a simulation and receive one signed QR code for the entire booking. Organizers manage venues, pause sales, enter ticket codes for check-in and track revenue. Administrators also manage account roles. No money moves.
 
 ![Discovery](docs/screenshots/home.png)
 ![Selecting a seat](docs/screenshots/seats.png)
+
+[Watch the 50-seat group booking demo](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4) · [Open SeatLock](https://seatlock-kavay.onrender.com)
+
+## Book a group
+
+Open a screening with at least 50 available seats. Enter **50** under **Number of seats** and click **Select seats**. SeatLock chooses adjacent blocks of Standard seats first, then Premium seats if needed. Check the highlighted seats and price breakdown. Select **Reserve 50 seats** and pay once before the five-minute hold expires. Open **My tickets** for the shared QR code.
 
 ## Run locally
 
@@ -43,9 +49,11 @@ erDiagram
 ### Reservation and checkout
 
 1. For high-demand events, POST /api/events/{id}/queue. An event-scoped advisory lock admits the first ten in sequence order. Admission lasts 120 seconds. Waiting users heartbeat within 60 seconds.
-2. POST /api/bookings with eventId, seatId and a unique key. READ COMMITTED transactions lock the user for retry and quota checks, lock the permanent seat, validate admission and event availability, retire stale holds and insert one HELD row. A partial unique index covers HELD and CONFIRMED. Four concurrent holds per customer per event are allowed. Redis hints are validated against PostgreSQL and repopulated on retry.
+2. POST /api/bookings with eventId, seatId and a unique key. READ COMMITTED transactions lock the user for retry and quota checks, lock the permanent seat, validate admission and event availability, retire stale holds and insert one HELD row. A partial unique index covers HELD and CONFIRMED. Each customer may hold up to 50 seats per event at once. Redis hints are validated against PostgreSQL and repopulated on retry.
 3. POST /api/bookings/{id}/pay locks the owned booking. Only a live hold can become CONFIRMED. Repeated payment returns the same ticket. A one-second cleanup loop skips locked rows and retries. Expired holds become EXPIRED.
 4. POST /api/bookings/{id}/cancel releases a hold as CANCELLED or marks a paid ticket REFUNDED. POST /api/checkin checks the signature and organizer ownership, then atomically marks a confirmed ticket used once. Used tickets cannot be refunded.
+
+For two to 50 seats, POST `/api/bookings/group` with `eventId`, distinct `seatIds` and a unique `key`. A conflict rolls back the entire hold. The response lists one booking per seat. Send the booking IDs as `{"ids":[1,2,3]}` to `/api/bookings/group/pay` or `/api/bookings/group/cancel`. Each operation runs in one transaction for the same customer and event. All rows share one `groupId` and expiry. Only the first booking carries the signed token. A single check-in admits everyone and returns the number admitted. The group must arrive together. A full refund is available until check-in. Partial payments, refunds and repeat scans are rejected.
 
 GET /api/events and /api/events/{id}/seats are public. GET /api/bookings and /api/notifications are personal. GET /api/analytics reads live inventory. GET /api/stream invalidates browser views on outbox changes with periodic reconciliation. The browser clock has no authority. See the [OpenAPI document](http://localhost:28080/v3/api-docs) for routes. Send the X-Requested-With header with value SeatLock on writes and retain cookies from /api/auth/register or /api/auth/login.
 
@@ -57,7 +65,7 @@ Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh 
 
 ## Verification and deployment
 
-The [full feature audit](docs/DEEP-QA.md) records 13 backend and 10 browser checks, outage simulations, load results, fixes and remaining limitations. For full browser tests, set QA_ACCOUNTS to the absolute path of a JSON file containing admin and organizer objects, each with email and password matching the disposable local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
+The [full feature audit](docs/DEEP-QA.md) records 16 backend and 11 browser checks, outage simulations, load results, fixes and remaining limitations. For full browser tests, set QA_ACCOUNTS to the absolute path of a JSON file containing admin and organizer objects, each with email and password matching the disposable local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
 
 
 - Java 21 and Docker required for `./mvnw verify`. Tests start a disposable PostgreSQL container. Redis is intentionally offline in the integration suite. Broker failure is simulated with Mockito.
@@ -77,6 +85,6 @@ Render still spins a free web service down after 15 idle minutes. The next visit
 
 ## Scope and limitations
 
-One seat per checkout. Seed bookings belong to a passwordless demo account and count toward organizer totals. Seed shows are illustrative and age out after their dates. Create more in the organizer studio. The free Render configuration uses PostgreSQL fallback without a broker or cache. Local Compose runs both. The single-node stack has no high availability. SSE broadcasts invalidations to all viewers. History and outbox retention are unbounded. Plan archival and pagination before sustained production use. The demo supports simulated payments and in-app notifications only.
+Seed bookings belong to a passwordless demo account and count toward organizer totals. Seed shows are illustrative and age out after their dates. Create more in the organizer studio. The free Render configuration uses PostgreSQL fallback without a broker or cache. Local Compose runs both. The single-node stack has no high availability. SSE broadcasts invalidations to all viewers. History and outbox retention are unbounded. Plan archival and pagination before sustained production use. The demo supports simulated payments and in-app notifications only.
 
 Design adapted from [Bella on Refero](https://styles.refero.design/style/e327d332-270d-4779-a55c-cd82b8624d2a) with DM Sans. Event photography from Unsplash, with source photo IDs preserved in frontend/public.

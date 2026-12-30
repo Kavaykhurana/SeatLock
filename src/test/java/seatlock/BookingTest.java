@@ -124,8 +124,12 @@ class BookingTest {
     }
 
     long createEvent(String organizer,boolean highDemand) throws Exception {
+        return createEvent(organizer,highDemand,2);
+    }
+
+    long createEvent(String organizer,boolean highDemand,int rows) throws Exception {
         long venue=json.readTree(http("venues",organizer,
-                "{\"name\":\"Test Hall\",\"city\":\"Delhi\",\"rows\":2,\"cols\":6}",200).body()).get("id").asLong();
+                json.writeValueAsString(Map.of("name","Test Hall","city","Delhi","rows",rows,"cols",6)),200).body()).get("id").asLong();
         return json.readTree(http("events",organizer,json.writeValueAsString(Map.of(
                 "title","HTTP show","description","Integration journey","category","Culture",
                 "startsAt",java.time.Instant.now().plusSeconds(86400).toString(),"venueId",venue,
@@ -194,19 +198,104 @@ class BookingTest {
                 .anyMatch(n->n.get("id").asLong()==notification));
     }
 
-    @Test void highDemandQueueAndHoldQuotaOverHttp() throws Exception {
-        String owner=actor("ORGANIZER"), buyer=actor("CUSTOMER");
-        long event=createEvent(owner,true);
+    String group(long event,Long... seats) {
+        return json.writeValueAsString(Map.of("eventId",event,"seatIds",seats,"key","checkout"));
+    }
+
+    @Test void groupCheckoutAndReplayOverHttp() throws Exception {
+        String buyer=actor("CUSTOMER"), other=actor("CUSTOMER");
+        long event=createEvent(actor("ORGANIZER"),false);
         var seats=json.readTree(http("events/"+event+"/seats","",null,200).body());
-        String first=json.writeValueAsString(Map.of("eventId",event,"seatId",seats.get(0).get("id").asLong(),"key","q0"));
-        http("bookings",buyer,first,403);
+        long a=seats.get(0).get("id").asLong(), b=seats.get(1).get("id").asLong(), c=seats.get(2).get("id").asLong();
+        String path="bookings/group", body=group(event,a,b,c);
+        var held=json.readTree(http(path,buyer,body,200).body());
+        assertEquals(3,held.size());
+        assertEquals(Set.of(a,b,c),held.valueStream().map(n->n.get("seatId").asLong()).collect(Collectors.toSet()));
+        var ids=held.valueStream().map(n->n.get("id").asLong()).toList();
+        assertEquals(ids,json.readTree(http(path,buyer,body,200).body()).valueStream().map(n->n.get("id").asLong()).toList());
+        http(path,buyer,group(event,a,b),409);
+        String payment=json.writeValueAsString(Map.of("ids",ids));
+        http(path+"/pay",other,payment,404);
+        http(path+"/cancel",other,payment,404);
+        ids.forEach(id->assertEquals("HELD",status(id)));
+        var paid=json.readTree(http(path+"/pay",buyer,payment,200).body());
+        assertEquals(3,paid.size());
+        assertEquals(1,paid.valueStream().filter(n->!n.get("token").isNull()).count());
+        String scan=json.writeValueAsString(Map.of("token",paid.get(0).get("token").asString()));
+        http(path+"/pay",buyer,payment,200);
+        ids.forEach(id->assertEquals("CONFIRMED",status(id)));
+        assertEquals(1,db.queryForObject("select count(*) from outbox o join bookings b on b.id=o.booking_id where b.group_id=? and o.kind='PAYMENT_CONFIRMED'",Integer.class,ids.getFirst()));
+        http("bookings/"+ids.getFirst()+"/cancel",buyer,"{}",409);
+        http(path+"/cancel",buyer,payment,200);
+        http(path+"/cancel",buyer,payment,200);
+        ids.forEach(id->assertEquals("REFUNDED",status(id)));
+        http("checkin",actor("ADMIN"),scan,409);
+    }
+
+    @Test void groupConflictAndFailedPaymentRollBackOverHttp() throws Exception {
+        String buyer=actor("CUSTOMER"), other=actor("CUSTOMER");
+        long event=createEvent(actor("ORGANIZER"),false);
+        var seats=json.readTree(http("events/"+event+"/seats","",null,200).body());
+        long a=seats.get(0).get("id").asLong(), b=seats.get(1).get("id").asLong(), c=seats.get(2).get("id").asLong();
+        http("bookings",other,json.writeValueAsString(Map.of("eventId",event,"seatId",c,"key","taken")),200);
+        http("bookings/group",buyer,group(event,a,c),409);
+        assertEquals("[]",http("bookings",buyer,null,200).body());
+        var held=json.readTree(http("bookings/group",buyer,group(event,a,b),200).body());
+        long first=held.get(0).get("id").asLong(), last=held.get(1).get("id").asLong();
+        http("bookings/"+last+"/cancel",buyer,"{}",409);
+        http("bookings/"+first+"/pay",buyer,"{}",409);
+        db.update("update bookings set expires_at=now()-interval '1 minute' where group_id=?",first);
+        http("bookings/group/pay",buyer,json.writeValueAsString(Map.of("ids",List.of(first,last))),409);
+        inventory.cleanup();
+        assertEquals("EXPIRED",status(first));
+        assertEquals("EXPIRED",status(last));
+        assertEquals(0,db.queryForObject("select count(*) from outbox where booking_id=? and kind='PAYMENT_CONFIRMED'",Integer.class,first));
+    }
+
+    @Test void fiftySeatOrderHasOnePaymentAndOneAdmission() throws Exception {
+        String owner=actor("ORGANIZER"), buyer=actor("CUSTOMER");
+        long event=createEvent(owner,true,9);
+        var seats=db.queryForList("select id from seats where event_id=? order by id",Long.class,event);
+        String path="bookings/group", body=group(event,seats.subList(0,50).toArray(Long[]::new));
+        http(path,buyer,body,403);
         assertTrue(json.readTree(http("events/"+event+"/queue",buyer,"{}",200).body()).get("admitted").asBoolean());
-        for (int i=0;i<4;i++) http("bookings",buyer,json.writeValueAsString(Map.of(
-                "eventId",event,"seatId",seats.get(i).get("id").asLong(),"key","q"+i)),200);
-        http("bookings",buyer,json.writeValueAsString(Map.of("eventId",event,
-                "seatId",seats.get(4).get("id").asLong(),"key","q4")),409);
+        http(path,buyer,group(event,seats.subList(0,51).toArray(Long[]::new)),400);
+        http(path,buyer,group(event,seats.getFirst(),seats.getFirst()),400);
+        var held=json.readTree(http(path,buyer,body,200).body());
+        var ids=held.valueStream().map(n->n.get("id").asLong()).toList();
+        assertEquals(50,ids.size());
+        long order=ids.getFirst();
+        assertTrue(held.valueStream().allMatch(n->n.get("groupId").asLong()==order));
+        assertEquals(1,held.valueStream().map(n->n.get("expiresAt").asString()).distinct().count());
+        assertEquals(ids,json.readTree(http(path,buyer,body,200).body()).valueStream().map(n->n.get("id").asLong()).toList());
+        http("bookings",buyer,json.writeValueAsString(Map.of("eventId",event,"seatId",seats.get(50),"key","extra")),409);
+        String partial=json.writeValueAsString(Map.of("ids",ids.subList(0,49)));
+        http(path+"/pay",buyer,partial,409);
+        http(path+"/cancel",buyer,partial,409);
+        String payment=json.writeValueAsString(Map.of("ids",ids));
+        var paid=json.readTree(http(path+"/pay",buyer,payment,200).body());
+        http(path+"/pay",buyer,payment,200);
+        assertEquals(50,paid.size());
+        assertTrue(paid.valueStream().allMatch(n->"CONFIRMED".equals(n.get("status").asString())));
+        assertEquals(1,paid.valueStream().filter(n->!n.get("token").isNull()).count());
+        assertEquals(1,db.queryForObject("select count(*) from outbox where event_id=? and kind='PAYMENT_CONFIRMED'",Integer.class,event));
+        String scan=json.writeValueAsString(Map.of("token",paid.get(0).get("token").asString()));
+        http("checkin",actor("ORGANIZER"),scan,409);
+        assertEquals(50,json.readTree(http("checkin",owner,scan,200).body()).get("count").asInt());
+        http("checkin",owner,scan,409);
+        http(path+"/cancel",buyer,payment,409);
+        assertEquals(50,db.queryForObject("select count(*) from bookings where group_id=? and checked_in",Integer.class,order));
         request("PATCH","events/"+event,owner,"{\"active\":false}",200);
         http("events/"+event+"/queue",buyer,"{}",409);
+    }
+
+    @Test void overlappingFiftySeatRequestsHaveOneWinner() throws Exception {
+        long event=createEvent(actor("ORGANIZER"),false,9), a=user(), b=user();
+        var seats=db.queryForList("select id from seats where event_id=? order by id",Long.class,event);
+        var codes=race(List.of(()->inventory.holdGroup(a,event,seats.subList(0,50),"a"),
+                ()->inventory.holdGroup(b,event,seats.subList(4,54).reversed(),"b")));
+        assertEquals(List.of(200,409),codes.stream().sorted().toList());
+        assertEquals(50,db.queryForObject("select count(*) from bookings where event_id=?",Integer.class,event));
     }
 
     @Test void waitingRoomAdmissionRaceAndDuplicateProjection() throws Exception {

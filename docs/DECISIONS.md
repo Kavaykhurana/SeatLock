@@ -6,7 +6,7 @@ The unit of contention is a single seat. Under READ COMMITTED, lock its permanen
 
 ## 2. Let Redis fail independently
 
-Use Redis for retry lookup and shared request counters. Verify retry hits against PostgreSQL. On misses or faults, the database still knows request identities, current status and expiry. No inventory lock leases need rebuilding after a restart. A counter can restart when switching between Redis and SQL windows, so this limit is approximate. Never use it to enforce the four-hold business rule.
+Use Redis for retry lookup and shared request counters. Verify retry hits against PostgreSQL. On misses or faults, the database still knows request identities, current status and expiry. No inventory lock leases need rebuilding after a restart. A counter can restart when switching between Redis and SQL windows, so this limit is approximate. Never use it to enforce the 50-seat hold limit.
 
 ## 3. Commit intent before publishing
 

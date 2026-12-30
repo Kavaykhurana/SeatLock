@@ -3,7 +3,7 @@ export type User={id:number;role:string;name:string;email:string}
 export type Venue={id:number;name:string;city:string;rows:number;cols:number}
 export type Show=Venue & {title:string;description:string;category:string;startsAt:string;venue:string;highDemand:boolean;active:boolean;minPrice:number;ownerId:number}
 export type Seat={id:number;label:string;category:string;price:number;status:string}
-export type Booking=Seat & {eventId:number;title:string;expiresAt:string;checkedIn:boolean;token?:string}
+export type Booking=Seat & {eventId:number;title:string;expiresAt:string;checkedIn:boolean;groupId:number|null;token?:string|null}
 export const money=(amount:number)=>'₹'+amount.toLocaleString('en-IN')
 export const date=(time:string)=>new Date(time).toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})+' IST'
 let refreshing:Promise<Response>|undefined
@@ -12,7 +12,7 @@ export async function api<T=unknown>(path:string,body?:object,method=body?'POST'
   const request=()=>fetch('/api/'+path,{method,body:JSON.stringify(body),headers:{'Content-Type':'application/json','X-Requested-With':'SeatLock'}})
   let response=await request()
   // Only idempotent payment/cancellation calls can be retried automatically.
-  for(let attempt=0;response.status===429&&attempt<3&&/^bookings\/\d+\/(pay|cancel)$/.test(path);attempt++){
+  for(let attempt=0;response.status===429&&attempt<3&&/^bookings\/(?:\d+|group)\/(pay|cancel)$/.test(path);attempt++){
    const delay=Math.min(5,Math.max(1,Number(response.headers.get('Retry-After'))||1))
    await new Promise(resolve=>setTimeout(resolve,delay*1000))
    response=await request()

@@ -61,7 +61,9 @@ public class Outbox {
         db.update("""
             with delivered as (
               insert into notifications(id,user_id,message,created_at)
-              select o.id,b.user_id,e.title || ' · ' || s.label || ' · ' ||
+              select o.id,b.user_id,e.title || ' · ' ||
+                case when b.group_id is null then s.label else
+                    (select count(*) from bookings m where m.group_id=b.group_id) || ' seats' end || ' · ' ||
                 initcap(replace(o.kind,'_',' ')),o.created_at
               from outbox o join bookings b on b.id=o.booking_id
               join events e on e.id=b.event_id join seats s on s.id=b.seat_id
