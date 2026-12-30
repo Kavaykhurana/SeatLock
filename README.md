@@ -5,11 +5,13 @@ A Java 21 ticketing platform that keeps the last seat sellable exactly once. Bro
 ![Discovery](docs/screenshots/home.png)
 ![Selecting a seat](docs/screenshots/seats.png)
 
-[Watch the 50-seat group booking demo](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4) · [Open SeatLock](https://seatlock-kavay.onrender.com)
+[Watch the 50-seat booking, check-in and duplicate scan demo](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4) · [Open SeatLock](https://seatlock-kavay.onrender.com)
 
 ## Book a group
 
 Open a screening with at least 50 available seats. Enter **50** under **Number of seats** and click **Select seats**. SeatLock chooses adjacent blocks of Standard seats first, then Premium seats if needed. Check the highlighted seats and price breakdown. Select **Reserve 50 seats** and pay once before the five-minute hold expires. Open **My tickets** for the shared QR code.
+
+The organizer walkthrough starts at **0:44**. An external QR reader sends the signed ticket code to the **Organizer** page. Select **Check in** to admit the group. The first scan admits all 50 guests. Trying the same code again at **0:58** returns a warning and leaves the count unchanged. The guest’s wallet shows **Checked in** and removes the QR code.
 
 ## Run locally
 

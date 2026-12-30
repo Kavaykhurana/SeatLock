@@ -6,7 +6,7 @@ Three specialists started the backend, browser and infrastructure audit. Two ses
 
 The 50-seat release passed 16 Java tests and 11 browser tests against an isolated PostgreSQL database. The browser suite covers selection on a 375px viewport, recovery through sign-in and checkout reload, one payment, one QR, a full refund, and a second 50-person order with organizer check-in and duplicate rejection. HTTP and database assertions cover the 51-seat rejection, quota across requests, key reuse, overlapping 50-seat holds, one payment event on retry, group expiry, partial-order rejection and refund refusal after admission.
 
-The [recorded demo](SeatLock-50-tickets.mp4) uses a disposable local account and simulated payment. Its order was refunded after recording.
+The [recorded demo](SeatLock-50-tickets.mp4) uses two disposable local accounts and a simulated payment. An external reader using Apple Vision decoded the guest’s pass twice. The organizer checked in 50 guests on the first attempt (HTTP 200). SeatLock rejected the second attempt (HTTP 409). The database still showed 50 checked-in seats and one payment, and the buyer’s wallet no longer showed a QR code.
 
 ## Original audit coverage
 
