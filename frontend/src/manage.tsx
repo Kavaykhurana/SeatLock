@@ -1,4 +1,5 @@
 import {FormEvent,useState} from 'react'
+import {CheckIn} from './checkin'
 import {api,useData,useAction,Venue,Show,User,money} from './api'
 type Stats={eventId:number;title:string;sold:number;revenue:number;held:number;capacity:number}
 export function Manage({events,user,rev,update}:{events:Show[];user:User;rev:number;update:()=>void}){
@@ -12,11 +13,11 @@ export function Manage({events,user,rev,update}:{events:Show[];user:User;rev:num
  for(const k of ['rows','cols','venueId','price','premiumPrice'])if(k in data)data[k]=Number(data[k])
  if(path==='events'){data.startsAt=new Date(String(data.startsAt)).toISOString();data.highDemand=!!data.highDemand}
  set('')
- run(async()=>{const result=await api<{count:number}>(path,data)
- form.reset();update();set(path==='checkin'&&result.count>1?success+' · '+result.count+' guests admitted':success)})
+ run(async()=>{await api(path,data)
+ form.reset();update();set(success)})
  }}
  return <section className="stack"><h1>{user.role==='ADMIN'?'Admin':'Organizer'} studio</h1>
- <form className="paper row" onSubmit={submit('checkin','Ticket checked in')}><input required name="token" placeholder="Signed ticket code" aria-label="Ticket code"/><button disabled={pending}>Check in</button></form>
+ <CheckIn/>
  {(error||message)&&<p role={error?'alert':'status'} className="notice">{error||message}</p>}
  {stats?.map(s=>{
  const event=events.find(e=>e.id===s.eventId)

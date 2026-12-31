@@ -1,6 +1,6 @@
 # SeatLock
 
-A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse 15 fictional events, select up to 50 seats, pay once in a simulation and receive one signed QR code for the entire booking. Organizers manage venues, pause sales, enter ticket codes for check-in and track revenue. Administrators also manage account roles. No money moves.
+A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse 15 fictional events, select up to 50 seats, pay once in a simulation and receive one signed QR code for the entire booking. Organizers manage venues, pause sales, scan passes with a phone camera and track revenue. Administrators also manage account roles. No money moves.
 
 ![Discovery](docs/screenshots/home.png)
 ![Selecting a seat](docs/screenshots/seats.png)
@@ -11,7 +11,13 @@ A Java 21 ticketing platform that keeps the last seat sellable exactly once. Bro
 
 Open a screening with at least 50 available seats. Enter **50** under **Number of seats** and click **Select seats**. SeatLock chooses adjacent blocks of Standard seats first, then Premium seats if needed. Check the highlighted seats and price breakdown. Select **Reserve 50 seats** and pay once before the five-minute hold expires. Open **My tickets** for the shared QR code.
 
-The organizer walkthrough starts at **0:44**. An external QR reader sends the signed ticket code to the **Organizer** page. Select **Check in** to admit the group. The first scan admits all 50 guests. Trying the same code again at **0:58** returns a warning and leaves the count unchanged. The guest’s wallet shows **Checked in** and removes the QR code.
+## Scan a pass at the door
+
+Open SeatLock over HTTPS on a phone and sign in as the event organizer. Under **Organizer → Ticket check-in**, tap **Scan QR code**, allow camera access and center the guest’s QR code. Have the full group ready first. A successful scan automatically checks in everyone on the pass and closes the camera. Wait for the green confirmation and guest count before admitting the group.
+
+Tap **Stop camera** to cancel. If camera access is unavailable, paste the signed code from **My tickets → Copy ticket code** and tap **Check in**. The browser decodes frames locally with [jsQR](frontend/public/jsqr-LICENSE.txt). Only the signed code goes to the server for verification.
+
+The demo switches to the organizer at **0:37**. A simulated camera feeds the saved pass into the scanner. The first scan admits 50 guests. The second attempt at **0:53** shows a warning and leaves the count unchanged. The guest’s wallet shows **Checked in** and removes the QR code.
 
 ## Run locally
 
@@ -67,7 +73,7 @@ Spring Security uses BCrypt, a 15-minute JWT and rotating hashed 14-day refresh 
 
 ## Verification and deployment
 
-The [full feature audit](docs/DEEP-QA.md) records 16 backend and 11 browser checks, outage simulations, load results, fixes and remaining limitations. For full browser tests, set QA_ACCOUNTS to the absolute path of a JSON file containing admin and organizer objects, each with email and password matching the disposable local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
+The [full feature audit](docs/DEEP-QA.md) records 16 backend and 13 browser checks, outage simulations, load results, fixes and remaining limitations. For full browser tests, set QA_ACCOUNTS to the absolute path of a JSON file containing admin and organizer objects, each with email and password matching the disposable local bootstrap accounts. GitHub Actions generates them automatically. Never run the privileged suite against production.
 
 
 - Java 21 and Docker required for `./mvnw verify`. Tests start a disposable PostgreSQL container. Redis is intentionally offline in the integration suite. Broker failure is simulated with Mockito.
