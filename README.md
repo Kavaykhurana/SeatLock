@@ -1,11 +1,13 @@
 # SeatLock
 
+**Live deployment on Render** · <https://seatlock-kavay.onrender.com>
+
 A Java 21 ticketing platform that keeps the last seat sellable exactly once. Browse 15 fictional events, select up to 50 seats, pay once in a simulation and receive one signed QR code for the entire booking. Organizers manage venues, pause sales, scan passes with a phone camera and track revenue. Administrators also manage account roles. No money moves.
 
 ![Discovery](docs/screenshots/home.png)
 ![Selecting a seat](docs/screenshots/seats.png)
 
-[Watch 50 guests arrive in two groups on one QR code](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4) · [Open SeatLock](https://seatlock-kavay.onrender.com)
+[Watch 50 guests arrive in two groups on one QR code](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4)
 
 ## Book a group
 
