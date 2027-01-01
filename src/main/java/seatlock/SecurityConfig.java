@@ -53,7 +53,7 @@ class SecurityConfig {
                 .requestMatchers(HttpMethod.GET,"/api/auth/config","/api/events","/api/events/*","/api/events/*/seats","/api/stream").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/auth/login","/api/auth/register","/api/auth/refresh","/api/auth/logout").permitAll()
                 .requestMatchers("/api/users","/api/users/**").hasRole("ADMIN")
-                .requestMatchers("/api/analytics","/api/checkin","/api/venues","/api/venues/**","/api/events","/api/events/*").hasAnyRole("ORGANIZER","ADMIN")
+                .requestMatchers("/api/analytics","/api/checkin","/api/checkin/preview","/api/venues","/api/venues/**","/api/events","/api/events/*").hasAnyRole("ORGANIZER","ADMIN")
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll())
             .addFilterBefore(new OncePerRequestFilter() {

@@ -252,7 +252,7 @@ class BookingTest {
         assertEquals(0,db.queryForObject("select count(*) from outbox where booking_id=? and kind='PAYMENT_CONFIRMED'",Integer.class,first));
     }
 
-    @Test void fiftySeatOrderHasOnePaymentAndOneAdmission() throws Exception {
+    @Test void fiftySeatOrderHasOnePaymentAndTwoArrivals() throws Exception {
         String owner=actor("ORGANIZER"), buyer=actor("CUSTOMER");
         long event=createEvent(owner,true,9);
         var seats=db.queryForList("select id from seats where event_id=? order by id",Long.class,event);
@@ -280,8 +280,22 @@ class BookingTest {
         assertEquals(1,paid.valueStream().filter(n->!n.get("token").isNull()).count());
         assertEquals(1,db.queryForObject("select count(*) from outbox where event_id=? and kind='PAYMENT_CONFIRMED'",Integer.class,event));
         String scan=json.writeValueAsString(Map.of("token",paid.get(0).get("token").asString()));
-        http("checkin",actor("ORGANIZER"),scan,409);
-        assertEquals(50,json.readTree(http("checkin",owner,scan,200).body()).get("count").asInt());
+        String outsider=actor("ORGANIZER");
+        http("checkin/preview",buyer,scan,403);
+        http("checkin/preview",outsider,scan,409);
+        http("checkin",outsider,scan,409);
+        String token=paid.get(0).get("token").asString();
+        String first=json.writeValueAsString(Map.of("token",token,"count",30,"expectedRemaining",50));
+        assertEquals(20,json.readTree(http("checkin",owner,first,200).body()).get("remaining").asInt());
+        http("checkin",owner,first,409);
+        http(path+"/cancel",buyer,payment,409);
+        assertEquals(20,json.readTree(http("checkin/preview",owner,scan,200).body()).get("remaining").asInt());
+        for (Number invalid : List.of(0,-1,1.5,21))
+            http("checkin",owner,json.writeValueAsString(Map.of("token",token,"count",invalid,"expectedRemaining",20)),invalid.intValue()==21?409:400);
+        assertEquals(30,db.queryForObject("select count(*) from bookings where group_id=? and checked_in",Integer.class,order));
+        String last=json.writeValueAsString(Map.of("token",token,"count",20,"expectedRemaining",20));
+        assertEquals(0,json.readTree(http("checkin",owner,last,200).body()).get("remaining").asInt());
+        http("checkin/preview",owner,scan,409);
         http("checkin",owner,scan,409);
         http(path+"/cancel",buyer,payment,409);
         assertEquals(50,db.queryForObject("select count(*) from bookings where group_id=? and checked_in",Integer.class,order));

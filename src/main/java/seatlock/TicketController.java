@@ -202,9 +202,18 @@ public class TicketController {
     public Map<String,Object> queue(Authentication a,@PathVariable long id) {
         return inventory.join(uid(a),id);
     }
-    record Scan(@NotNull @Pattern(regexp="[1-9][0-9]{0,18}[.][a-zA-Z0-9_-]{43}") String token) {}
+    record Scan(@NotNull @Pattern(regexp="[1-9][0-9]{0,18}[.][a-zA-Z0-9_-]{43}") String token,
+                @Min(1) @Max(50) @Digits(integer=2,fraction=0) java.math.BigDecimal count,
+                @Min(1) @Max(50) @Digits(integer=2,fraction=0) java.math.BigDecimal expectedRemaining) {}
+    @Transactional @PreAuthorize(MANAGE) @PostMapping("/checkin/preview")
+    public Map<String,Object> preview(Authentication a,@Valid @RequestBody Scan r) {
+        return admission(a,r,true);
+    }
     @Transactional @PreAuthorize(MANAGE) @PostMapping("/checkin")
     public Map<String,Object> scan(Authentication a,@Valid @RequestBody Scan r) {
+        return admission(a,r,false);
+    }
+    private Map<String,Object> admission(Authentication a,Scan r,boolean preview) {
         long id;
         try {
             id = Long.parseLong(r.token.substring(0,r.token.indexOf('.')));
@@ -213,21 +222,34 @@ public class TicketController {
         }
         if (!MessageDigest.isEqual(signed(id).getBytes(UTF_8),r.token.getBytes(UTF_8)))
             throw new ResponseStatusException(BAD_REQUEST,"Invalid ticket");
-        // Use the same lock order as payment and refund. A scan admits every member or none.
+        // Use the same lock order as payment and refund.
         var seats = db.queryForList("""
             SELECT b.status,b.checked_in FROM bookings b JOIN events e ON e.id=b.event_id
             WHERE ((b.id=? AND b.group_id IS NULL) OR b.group_id=?) AND (e.owner_id=? OR ?)
             ORDER BY b.id FOR UPDATE OF b
             """,id,id,uid(a),admin(a));
-        if (seats.isEmpty() || seats.stream().anyMatch(s ->
-                !"CONFIRMED".equals(s.get("status")) || (boolean)s.get("checked_in")))
+        int total = seats.size();
+        int remaining = (int) seats.stream().filter(s -> !(boolean)s.get("checked_in")).count();
+        if (remaining == 0 || seats.stream().anyMatch(s -> !"CONFIRMED".equals(s.get("status"))))
             throw new ResponseStatusException(CONFLICT,"Ticket unavailable or already checked in");
-        int count = db.update("""
+        if (preview) return Map.of("total",total,"remaining",remaining);
+        // Legacy token-only requests can only redeem an untouched order in full.
+        if ((r.count == null) != (r.expectedRemaining == null))
+            throw new ResponseStatusException(BAD_REQUEST,"Provide count and expectedRemaining together");
+        int count = r.count == null ? total : r.count.intValueExact();
+        if (remaining != (r.expectedRemaining == null ? total : r.expectedRemaining.intValueExact()))
+            throw new ResponseStatusException(CONFLICT,"Check-in count changed. Scan the pass again.");
+        if (count > remaining)
+            throw new ResponseStatusException(CONFLICT,"Only "+remaining+" guests remaining");
+        // Use the QR-bearing primary row last so the wallet retains the original pass.
+        int updated = db.update("""
             UPDATE bookings SET checked_in=true,updated_at=clock_timestamp()
-            WHERE (id=? AND group_id IS NULL) OR group_id=?
-            """,id,id);
-        if (count != seats.size()) throw new ResponseStatusException(CONFLICT,"Invalid booking");
+            WHERE id IN (SELECT id FROM bookings
+                WHERE ((id=? AND group_id IS NULL) OR group_id=?) AND NOT checked_in
+                ORDER BY (id=?),id LIMIT ?)
+            """,id,id,id,count);
+        if (updated != count) throw new ResponseStatusException(CONFLICT,"Invalid booking");
         log.info("Check-in actor={} booking={} count={}",uid(a),id,count);
-        return Map.of("id",id,"checkedIn",true,"count",count);
+        return Map.of("id",id,"checkedIn",count==remaining,"count",count,"total",total,"remaining",remaining-count);
     }
 }

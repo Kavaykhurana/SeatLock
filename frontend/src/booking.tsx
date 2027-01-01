@@ -95,6 +95,7 @@ export function BookingPage({event,user,rev}:Props & {event:Show;user:User|null}
 
 function TicketCard({items,update}:{items:Booking[];update:()=>void}){
  const b=items[0],group=b.groupId!=null
+ const admitted=items.filter(item=>item.checkedIn).length
  const [copied,copy]=useState(false)
  const [now,set]=useState(Date.now()),{run,pending,error}=useAction()
  useEffect(()=>{
@@ -118,13 +119,13 @@ function TicketCard({items,update}:{items:Booking[];update:()=>void}){
   return <div key={price} className="spread"><span>{tier.length} × {money(price)}</span><span>{total(tier)}</span></div>
  })}
  <b className="spread">Total<span>{total(items)}</span></b>
- {['HELD','CONFIRMED'].includes(b.status)&&!b.checkedIn&&<small>One QR code admits all {items.length} guests in a single scan. Please arrive together.</small>}
+ {['HELD','CONFIRMED'].includes(b.status)&&!b.checkedIn&&<small>{admitted>0 && <>{admitted} of {items.length} checked in · {items.length-admitted} remaining. </>}Guests can arrive separately using the same QR code.</small>}
  </div>:<b>Seat {b.label} · {money(b.price)}</b>}
  {b.status==='HELD'&&<><p role="timer">Time remaining {Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</p>
  <small>Simulated payment only. No money will be taken.</small>
  <div className="row"><button disabled={pending||!left} onClick={()=>submit('pay')}>Pay {total(items)}</button>
  <button className="outline" disabled={pending} onClick={()=>submit('cancel')}>{group?'Release all seats':'Release seat'}</button></div></>}
- {b.status==='CONFIRMED'&&!b.checkedIn&&<button className="outline" disabled={pending} onClick={()=>{if(confirm(group?'Cancel all '+items.length+' seats and simulate a full refund of '+total(items)+'?':'Cancel ticket and simulate a full refund?'))submit('cancel')}}>Cancel and refund</button>}
+ {b.status==='CONFIRMED'&&admitted===0&&<button className="outline" disabled={pending} onClick={()=>{if(confirm(group?'Cancel all '+items.length+' seats and simulate a full refund of '+total(items)+'?':'Cancel ticket and simulate a full refund?'))submit('cancel')}}>Cancel and refund</button>}
  {error&&<p role="alert">{error}</p>}</div>
  {b.token&&!b.checkedIn&&<div className="qr"><QRCodeSVG value={b.token} size={154} title="Ticket QR code"/><button className="plain" onClick={()=>run(async()=>{await navigator.clipboard.writeText(b.token!);copy(true)})}>{copied?"Copied":"Copy ticket code"}</button></div>}
  </article>

@@ -4,13 +4,13 @@ Three specialists started the backend, browser and infrastructure audit. Two ses
 
 ## Group checkout
 
-The camera scanner release passed 16 Java tests and 13 browser tests against an isolated PostgreSQL database. The browser suite covers selection on a 375px viewport, recovery through sign-in and checkout reload, one payment, one QR, a full refund, and a second 50-person order with organizer check-in and duplicate rejection. HTTP and database assertions cover the 51-seat rejection, quota across requests, key reuse, overlapping 50-seat holds, one payment event on retry, group expiry, partial-order rejection and refund refusal after admission.
+The split admission release passed 16 Java tests and 13 browser tests against an isolated PostgreSQL database. The browser suite covers selection on a 375px viewport, recovery through sign-in and checkout reload, one payment, one QR, a full refund, and a second 50-person order with organizer check-in and duplicate rejection. HTTP and database assertions cover the 51-seat rejection, quota across requests, key reuse, overlapping 50-seat holds, one payment event on retry, group expiry, partial-order rejection and refund refusal after admission.
 
 ## Phone camera check-in
 
-The [recorded demo](SeatLock-50-tickets.mp4) uses disposable local accounts and a simulated payment. A simulated camera stream carries the buyer’s saved QR code into the built-in scanner. The organizer checked in 50 guests on the first scan (HTTP 200). SeatLock rejected the second scan (HTTP 409). The buyer’s wallet showed **Checked in** and removed the QR code.
+The [recorded demo](SeatLock-50-tickets.mp4) uses disposable local accounts and a simulated payment. A simulated camera stream carries the buyer’s saved QR code into the built-in scanner. The organizer admits 30 guests and later admits the remaining 20 on the same QR. A third scan returns HTTP 409. The browser test also verifies that the wallet preserves the original QR after 30 admissions and removes it after all 50 guests have checked in.
 
-The browser tests exercise QR decoding at a 390px viewport, one submission per scan, camera shutdown, cancellation during a permission prompt, denied permission, manual entry and invalid codes. Physical phone cameras and device-specific permission prompts remain untested.
+The browser tests exercise QR decoding at a 390px viewport, one admission request per confirmation, camera shutdown, cancellation during a permission prompt, denied permission, manual entry and invalid codes. Physical phone cameras and device-specific permission prompts remain untested.
 
 ## Original audit coverage
 

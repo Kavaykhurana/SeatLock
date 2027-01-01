@@ -2,14 +2,16 @@ import {useEffect,useRef,useState} from 'react'
 import {CircleAlert,CircleCheck,ScanQrCode,X} from 'lucide-react'
 import {api} from './api'
 
+type Pass={total:number,remaining:number}
 type Result={error:boolean,text:string}
 export function CheckIn(){
  const [scanning,scan]=useState(false)
  const [pending,busy]=useState(false)
  const [result,show]=useState<Result>()
+ const [group,setGroup]=useState<Pass & {token:string}>()
  const manual=useRef<HTMLInputElement>(null)
 
- async function admit(token:string){
+ async function admit(token:string, arriving?:number){
   scan(false)
   if(!/^[1-9]\d{0,18}\.[A-Za-z0-9_-]{43}$/.test(token)){
    show({error:true,text:'Invalid SeatLock ticket. Scan a pass or enter its signed code.'})
@@ -18,9 +20,19 @@ export function CheckIn(){
   busy(true)
   show(undefined)
   try{
-   const {count}=await api<{count:number}>('checkin',{token})
+   const pass=group??await api<Pass>('checkin/preview',{token})
+   if(pass.total>1 && arriving===undefined){
+    setGroup({...pass,token})
+    return
+   }
+   setGroup(undefined)
+   const {count,remaining}=await api<Pass & {count:number}>('checkin',{
+    token,count:arriving??1,expectedRemaining:pass.remaining
+   })
    if(manual.current)manual.current.value=''
-   show({error:false,text:count>1?'Ticket checked in · '+count+' guests admitted':'Ticket checked in'})
+   show({error:false,text:remaining
+    ?count+(count===1?' guest':' guests')+' admitted · '+remaining+' remaining'
+    :count>1?'Ticket checked in · '+count+' guests admitted':'Ticket checked in'})
   }catch(e){
    show({error:true,text:(e as Error).message})
   }finally{busy(false)}
@@ -28,13 +40,26 @@ export function CheckIn(){
  return <section className="paper gate" aria-label="Ticket check-in">
   <div className="spread"><h2>Ticket check-in</h2>
    {scanning?<button className="outline" onClick={()=>scan(false)}><X/>Stop camera</button>:
-    <button disabled={pending} onClick={()=>{show(undefined);scan(true)}}><ScanQrCode/>Scan QR code</button>}
+    !group&&<button disabled={pending} onClick={()=>{show(undefined);scan(true)}}><ScanQrCode/>Scan QR code</button>}
   </div>
-  {scanning?<Camera admit={admit} cancel={text=>{scan(false);if(text)show({error:true,text})}}/>:<>
+  {scanning?<Camera admit={admit} cancel={text=>{scan(false);if(text)show({error:true,text})}}/>:group?
+   <form className="stack" onSubmit={e=>{
+    e.preventDefault()
+    if(!pending)admit(group.token,Number(new FormData(e.currentTarget).get('count')))
+   }}>
+    <p role="status">{group.remaining} of {group.total} guests remaining</p>
+    <label className="row">Guests arriving
+     <input autoFocus required type="number" name="count" aria-label="Guests arriving" min={1} max={group.remaining} defaultValue={group.remaining}/>
+    </label>
+    <div className="row">
+     <button disabled={pending}>Admit guests</button>
+     <button type="button" className="outline" onClick={()=>setGroup(undefined)}>Cancel</button>
+    </div>
+   </form>:<>
    {pending?<p role="status">Checking ticket…</p>:result?
      <p className="gate-result" role={result.error?'alert':'status'}>
       {result.error?<CircleAlert/>:<CircleCheck/>}{result.text}
-     </p>:<small>Scanning checks in everyone on the pass. Have the whole group ready.</small>}
+     </p>:<small>Single tickets check in automatically. For groups, choose how many guests are here.</small>}
    <form className="row" onSubmit={e=>{e.preventDefault();if(!pending)admit(manual.current!.value.trim())}}>
     <input ref={manual} required name="token" placeholder="Signed ticket code" aria-label="Ticket code" autoComplete="off"/>
     <button className="outline" disabled={pending}>Check in</button>
@@ -114,7 +139,7 @@ function Camera({admit,cancel}:{admit:(token:string)=>void;cancel:(text?:string)
   }
  },[])
  return <>
-  <small aria-live="polite">{ready?'Center one QR code to check in the whole group automatically.':'Allow camera access to scan a ticket.'}</small>
+  <small aria-live="polite">{ready?'Center one QR code. For groups, confirm the number arriving next.':'Allow camera access to scan a ticket.'}</small>
   <div className="viewfinder"><video muted playsInline autoPlay ref={video} aria-label="Live QR scanner"/></div>
  </>
 }

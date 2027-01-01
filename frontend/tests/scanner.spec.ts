@@ -21,7 +21,7 @@ test.beforeEach(async({page})=>{
  await post(page,'auth/login',{email:organizer.email,password:organizer.password})
 })
 
-test('scanning a paid group QR admits 50 once and rejects reuse',async({page,browser})=>{
+test('scanning a paid group QR admits 30 then 20 and rejects reuse',async({page,browser})=>{
  const suffix=randomUUID().slice(0,8)
  const venue=await post(page,'venues',{name:'Camera Hall '+suffix,city:'QA City',rows:8,cols:10})
  const event=await post(page,'events',{title:'Camera Show '+suffix,description:'Scanner test',category:'Culture',
@@ -40,7 +40,7 @@ test('scanning a paid group QR admits 50 once and rejects reuse',async({page,bro
   node.setAttribute('height','400')
   return new XMLSerializer().serializeToString(node)
  })
- await buyer.close()
+ const original=await qr.locator('path').last().getAttribute('d')
 
  await page.goto(url+'/#manage')
  const tracks=await page.evaluateHandle(async svg=>{
@@ -72,14 +72,29 @@ test('scanning a paid group QR admits 50 once and rejects reuse',async({page,bro
  page.on('request',request=>{
   if(request.method()==='POST'&&request.url().endsWith('/api/checkin'))submissions++
  })
- for(const attempt of [1,2]){
+ for(const attempt of [1,2,3]){
   await scan(page).click()
-  if(attempt===1)await expect(page.getByRole('status')).toContainText('50 guests admitted')
-  else await expect(page.getByRole('alert')).toContainText('already checked in')
+  if(attempt<3){
+   const arriving=page.getByLabel('Guests arriving')
+   await expect(arriving).toHaveValue(attempt===1?'50':'20')
+   if(attempt===1)await arriving.fill('30')
+   await page.getByRole('button',{name:'Admit guests'}).click()
+   await expect(page.getByRole('status')).toContainText(attempt===1?'30 guests admitted · 20 remaining':'20 guests admitted')
+   await buyer.reload()
+   if(attempt===1){
+    await expect(buyer.getByText(/30 of 50 checked in/)).toBeVisible()
+    await expect(qr.locator('path').last()).toHaveAttribute('d',original!)
+    await expect(buyer.getByText('Cancel and refund')).toHaveCount(0)
+   }else{
+    await expect(buyer.getByText(/50 seats · Checked in/)).toBeVisible()
+    await expect(qr).toHaveCount(0)
+   }
+  }else await expect(page.getByRole('alert')).toContainText('already checked in')
   await expect.poll(()=>tracks.evaluate(list=>list.map(track=>track.readyState))).toEqual(Array(attempt).fill('ended'))
   await expect(stop(page)).toBeHidden()
-  expect(submissions).toBe(attempt)
+  expect(submissions).toBe(Math.min(attempt,2))
  }
+ await buyer.close()
 })
 
 test('cancel releases a late camera stream and permission denial leaves manual entry usable',async({page})=>{
@@ -106,7 +121,7 @@ test('cancel releases a late camera stream and permission denial leaves manual e
  await page.getByRole('button',{name:'Check in',exact:true}).click()
  await expect(page.getByRole('alert')).toContainText('Invalid SeatLock ticket')
  await page.getByLabel('Ticket code').fill('1.'+'A'.repeat(43))
- const response=page.waitForResponse('**/api/checkin')
+ const response=page.waitForResponse('**/api/checkin/preview')
  await page.getByRole('button',{name:'Check in',exact:true}).click()
  expect((await response).status()).toBe(400)
  await expect(page.getByRole('alert')).toContainText('Invalid ticket')

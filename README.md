@@ -5,7 +5,7 @@ A Java 21 ticketing platform that keeps the last seat sellable exactly once. Bro
 ![Discovery](docs/screenshots/home.png)
 ![Selecting a seat](docs/screenshots/seats.png)
 
-[Watch the 50-seat booking, check-in and duplicate scan demo](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4) · [Open SeatLock](https://seatlock-kavay.onrender.com)
+[Watch 50 guests arrive in two groups on one QR code](https://raw.githubusercontent.com/Kavaykhurana/SeatLock/main/docs/SeatLock-50-tickets.mp4) · [Open SeatLock](https://seatlock-kavay.onrender.com)
 
 ## Book a group
 
@@ -13,11 +13,13 @@ Open a screening with at least 50 available seats. Enter **50** under **Number o
 
 ## Scan a pass at the door
 
-Open SeatLock over HTTPS on a phone and sign in as the event organizer. Under **Organizer → Ticket check-in**, tap **Scan QR code**, allow camera access and center the guest’s QR code. Have the full group ready first. A successful scan automatically checks in everyone on the pass and closes the camera. Wait for the green confirmation and guest count before admitting the group.
+Open SeatLock over HTTPS on a phone and sign in as the event organizer. Under **Organizer → Ticket check-in**, tap **Scan QR code**, allow camera access and center the guest’s QR code. Single tickets check in automatically. For a group, enter the number present under **Guests arriving**, then tap **Admit guests**. Wait for confirmation before letting guests through.
 
-Tap **Stop camera** to cancel. If camera access is unavailable, paste the signed code from **My tickets → Copy ticket code** and tap **Check in**. The browser decodes frames locally with [jsQR](frontend/public/jsqr-LICENSE.txt). Only the signed code goes to the server for verification.
+For example, admit 30 of 50 now. The buyer can refresh **My tickets** to see 20 remaining alongside the same QR. Scan it again when the next guests arrive. After the final 20 enter, the QR disappears and saved copies are rejected. Anyone holding a copy can present it while admissions remain, so share it only with trusted group members.
 
-The demo switches to the organizer at **0:37**. A simulated camera feeds the saved pass into the scanner. The first scan admits 50 guests. The second attempt at **0:53** shows a warning and leaves the count unchanged. The guest’s wallet shows **Checked in** and removes the QR code.
+Tap **Stop camera** to cancel. If camera access is unavailable, paste the signed code from **My tickets → Copy ticket code** and tap **Check in**. The browser decodes frames locally with [jsQR](frontend/public/jsqr-LICENSE.txt). The server receives the signed code and admission counts. Camera images stay on the device.
+
+The demo uses a simulated phone camera and a saved copy of the buyer’s QR code. At **0:45** the organizer selects 30 guests. At **0:55** the same code is scanned for the remaining 20. At **1:10** SeatLock rejects the third scan.
 
 ## Run locally
 
@@ -61,7 +63,9 @@ erDiagram
 3. POST /api/bookings/{id}/pay locks the owned booking. Only a live hold can become CONFIRMED. Repeated payment returns the same ticket. A one-second cleanup loop skips locked rows and retries. Expired holds become EXPIRED.
 4. POST /api/bookings/{id}/cancel releases a hold as CANCELLED or marks a paid ticket REFUNDED. POST /api/checkin checks the signature and organizer ownership, then atomically marks a confirmed ticket used once. Used tickets cannot be refunded.
 
-For two to 50 seats, POST `/api/bookings/group` with `eventId`, distinct `seatIds` and a unique `key`. A conflict rolls back the entire hold. The response lists one booking per seat. Send the booking IDs as `{"ids":[1,2,3]}` to `/api/bookings/group/pay` or `/api/bookings/group/cancel`. Each operation runs in one transaction for the same customer and event. All rows share one `groupId` and expiry. Only the first booking carries the signed token. A single check-in admits everyone and returns the number admitted. The group must arrive together. A full refund is available until check-in. Partial payments, refunds and repeat scans are rejected.
+For two to 50 seats, POST `/api/bookings/group` with `eventId`, distinct `seatIds` and a unique `key`. A conflict rolls back the entire hold. The response lists one booking per seat. Send the booking IDs as `{"ids":[1,2,3]}` to `/api/bookings/group/pay` or `/api/bookings/group/cancel`. Each operation runs in one transaction for the same customer and event. All rows share one `groupId` and expiry. Only the first booking carries the signed token. A full refund is available until the first guest checks in. Partial payments and partial refunds are rejected.
+
+POST `/api/checkin/preview` with `{"token":"…"}` to read the total and remaining admissions. POST `/api/checkin` with `{"token":"…","count":30,"expectedRemaining":50}` to admit 30 guests. If another gate has changed the balance, scan again. The server rejects stale counts, overbooking and exhausted passes. Sending only a token admits an untouched order in full.
 
 GET /api/events and /api/events/{id}/seats are public. GET /api/bookings and /api/notifications are personal. GET /api/analytics reads live inventory. GET /api/stream invalidates browser views on outbox changes with periodic reconciliation. The browser clock has no authority. See the [OpenAPI document](http://localhost:28080/v3/api-docs) for routes. Send the X-Requested-With header with value SeatLock on writes and retain cookies from /api/auth/register or /api/auth/login.
 
